@@ -29,11 +29,31 @@ enum ScreenGeometryHitTest {
             return topEdge
         }
         // Pinned to outer right edge (`x == maxX`) or top-right corner.
-        return screens.first(where: {
+        if let closed = screens.first(where: {
             let rect = frame($0)
             return point.x >= rect.minX && point.x <= rect.maxX
                 && point.y >= rect.minY && point.y <= rect.maxY
-        })
+        }) {
+            return closed
+        }
+        // Scaled/HiDPI displays can occasionally report a pinned edge pointer
+        // a fraction of a point outside `frame` (e.g. `maxY + 0.5`). Match the
+        // nearest display within 2 pt before falling back to the main screen.
+        let maxSquaredDistance: CGFloat = 4
+        var nearest: (screen: Screen, distanceSquared: CGFloat)?
+        for screen in screens {
+            let rect = frame(screen)
+            let clampedX = min(max(point.x, rect.minX), rect.maxX)
+            let clampedY = min(max(point.y, rect.minY), rect.maxY)
+            let dx = point.x - clampedX
+            let dy = point.y - clampedY
+            let distSq = dx * dx + dy * dy
+            guard distSq <= maxSquaredDistance else { continue }
+            if nearest == nil || distSq < nearest!.distanceSquared {
+                nearest = (screen, distSq)
+            }
+        }
+        return nearest?.screen
     }
 }
 

@@ -58,6 +58,23 @@ final class IslandScreenSelectionPolicyTests: XCTestCase {
             pointerPoint: CGPoint(x: 3360, y: 900),
             screens: [builtIn, sameTopExternal]
         ), "external")
+        // Fractional HiDPI overshoot (e.g. 0.5 pt past maxY) still matches external display.
+        XCTAssertEqual(IslandScreenSelectionPolicy.selectedID(
+            for: .automatic,
+            pointerPoint: CGPoint(x: 2400, y: 900.5),
+            screens: [builtIn, sameTopExternal]
+        ), "external")
+        // Vertically stacked upper external display (top edge y == 1980).
+        let upperExternal = IslandScreenSelectionCandidate(
+            id: "upper",
+            frame: CGRect(x: -240, y: 900, width: 1920, height: 1080),
+            isMain: false
+        )
+        XCTAssertEqual(IslandScreenSelectionPolicy.selectedID(
+            for: .automatic,
+            pointerPoint: CGPoint(x: 720, y: 1980),
+            screens: [builtIn, upperExternal]
+        ), "upper")
     }
 
     func testPhysicalDisplayTargetIgnoresPointer() {
