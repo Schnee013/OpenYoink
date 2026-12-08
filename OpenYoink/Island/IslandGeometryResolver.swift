@@ -270,7 +270,7 @@ enum IslandGeometryResolver {
         preferredExpandedHeight: CGFloat = expandedPreferredHeight,
         displayStyle: IslandDisplayStyle = .automatic
     ) -> Layout? {
-        guard let screen = screens.first(where: { $0.frame.contains(point) })
+        guard let screen = ScreenGeometryHitTest.match(at: point, in: screens, frame: \.frame)
                 ?? screens.first else { return nil }
         return resolve(
             screen: screen,

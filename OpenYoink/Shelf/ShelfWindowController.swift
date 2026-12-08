@@ -601,7 +601,7 @@ final class ShelfWindowController: NSObject {
     }
 
     static func screen(containing point: CGPoint) -> NSScreen {
-        NSScreen.screens.first(where: { $0.frame.contains(point) }) ?? NSScreen.screens[0]
+        ScreenGeometryHitTest.match(at: point, in: NSScreen.screens, frame: \.frame) ?? NSScreen.screens[0]
     }
 
     @objc private func screenParametersDidChange(_ notification: Notification) {
