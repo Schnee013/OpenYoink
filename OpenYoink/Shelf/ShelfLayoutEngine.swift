@@ -41,7 +41,7 @@ enum ShelfLayoutEngine {
     /// The screen containing the point, else the first (main) one; nil without
     /// screens. Same rule as `NSScreen.containing(_:)`.
     static func targetScreen(mouseLocation: CGPoint, screens: [ScreenGeometry]) -> ScreenGeometry? {
-        screens.first { $0.frame.contains(mouseLocation) } ?? screens.first
+        ScreenGeometryHitTest.match(at: mouseLocation, in: screens, frame: \.frame) ?? screens.first
     }
 
     static func columnCount(forPanelWidth width: CGFloat) -> Int {

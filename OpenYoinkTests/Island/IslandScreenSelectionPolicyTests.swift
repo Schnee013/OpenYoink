@@ -29,6 +29,37 @@ final class IslandScreenSelectionPolicyTests: XCTestCase {
         ), "external")
     }
 
+    func testAutomaticTargetMatchesPointerPinnedToExternalTopAndRightEdges() {
+        let sameTopExternal = IslandScreenSelectionCandidate(
+            id: "external",
+            frame: CGRect(x: 1440, y: -180, width: 1920, height: 1080),
+            isMain: false
+        )
+        let builtIn = IslandScreenSelectionCandidate(
+            id: "main",
+            frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+            isMain: true
+        )
+        // Pinned to top edge (y == maxY == 900) of external monitor.
+        XCTAssertEqual(IslandScreenSelectionPolicy.selectedID(
+            for: .automatic,
+            pointerPoint: CGPoint(x: 2400, y: 900),
+            screens: [builtIn, sameTopExternal]
+        ), "external")
+        // Top-left seam corner (x == 1440, y == 900) belongs to the right-hand external display.
+        XCTAssertEqual(IslandScreenSelectionPolicy.selectedID(
+            for: .automatic,
+            pointerPoint: CGPoint(x: 1440, y: 900),
+            screens: [builtIn, sameTopExternal]
+        ), "external")
+        // Pinned to outer right edge & top-right corner of external monitor.
+        XCTAssertEqual(IslandScreenSelectionPolicy.selectedID(
+            for: .automatic,
+            pointerPoint: CGPoint(x: 3360, y: 900),
+            screens: [builtIn, sameTopExternal]
+        ), "external")
+    }
+
     func testPhysicalDisplayTargetIgnoresPointer() {
         XCTAssertEqual(IslandScreenSelectionPolicy.selectedID(
             for: .display("external"),

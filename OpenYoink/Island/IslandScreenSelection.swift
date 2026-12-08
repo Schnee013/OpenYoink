@@ -7,6 +7,36 @@ struct IslandScreenSelectionCandidate: Equatable {
     let isMain: Bool
 }
 
+enum ScreenGeometryHitTest {
+    /// Selects the screen owning `point`, handling pointers pinned to a
+    /// display's outer top (`y == maxY`) or right (`x == maxX`) boundary,
+    /// which CoreGraphics' half-open `CGRect.contains(_:)` excludes.
+    static func match<Screen>(
+        at point: CGPoint,
+        in screens: [Screen],
+        frame: (Screen) -> CGRect
+    ) -> Screen? {
+        if let interior = screens.first(where: { frame($0).contains(point) }) {
+            return interior
+        }
+        // Pinned to top edge (`y == maxY`): keep X half-open so adjacent
+        // side-by-side monitors don't steal each other's top-left corner.
+        if let topEdge = screens.first(where: {
+            let rect = frame($0)
+            return point.x >= rect.minX && point.x < rect.maxX
+                && point.y >= rect.minY && point.y <= rect.maxY
+        }) {
+            return topEdge
+        }
+        // Pinned to outer right edge (`x == maxX`) or top-right corner.
+        return screens.first(where: {
+            let rect = frame($0)
+            return point.x >= rect.minX && point.x <= rect.maxX
+                && point.y >= rect.minY && point.y <= rect.maxY
+        })
+    }
+}
+
 enum IslandScreenSelectionPolicy {
     static func selectedID(
         for target: SettingsStore.IslandDisplayTarget,
@@ -19,7 +49,7 @@ enum IslandScreenSelectionPolicy {
         case .main:
             return screens.first(where: \.isMain)?.id ?? screens[0].id
         case .automatic:
-            return screens.first(where: { $0.frame.contains(pointerPoint) })?.id
+            return ScreenGeometryHitTest.match(at: pointerPoint, in: screens, frame: \.frame)?.id
                 ?? screens.first(where: \.isMain)?.id
                 ?? screens[0].id
         case let .display(id):
