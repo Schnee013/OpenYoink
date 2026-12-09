@@ -168,6 +168,31 @@ final class SystemStatusMetricTests: XCTestCase {
         XCTAssertEqual(result[2].processCount, 1)
     }
 
+    func testProcessAggregatorToleratesDuplicateAndInvalidPIDs() {
+        let regularApps: [SystemProcessAggregator.RegularAppInfo] = [
+            .init(pid: -1, name: "LaunchingA", bundleIdentifier: "com.example.a"),
+            .init(pid: -1, name: "LaunchingB", bundleIdentifier: "com.example.b"),
+            .init(pid: 100, name: "Browser", bundleIdentifier: "com.example.browser"),
+            .init(pid: 100, name: "Browser Duplicate", bundleIdentifier: "com.example.browser"),
+        ]
+        let samples: [SystemProcessAggregator.ProcessSample] = [
+            .init(pid: -1, parentPID: 1, name: "Invalid", cpuUsage: 0.1, memoryBytes: 999_000_000),
+            .init(pid: 100, parentPID: 1, name: "Browser", cpuUsage: 0.10, memoryBytes: 400_000_000),
+            .init(pid: 100, parentPID: 1, name: "Browser", cpuUsage: 0.10, memoryBytes: 400_000_000),
+            .init(pid: 101, parentPID: 100, name: "Browser Helper", cpuUsage: 0.20, memoryBytes: 600_000_000),
+        ]
+
+        let result = SystemProcessAggregator.aggregate(
+            samples: samples,
+            regularApps: regularApps,
+            limit: 8
+        )
+        XCTAssertEqual(result.count, 1)
+        XCTAssertEqual(result[0].name, "Browser")
+        XCTAssertEqual(result[0].memoryBytes, 1_000_000_000)
+        XCTAssertEqual(result[0].processCount, 2)
+    }
+
     func testExitIPLocationFormatterMatchesChineseAndEnglishAndDeduplicatesCityStates() {
         let now = Date(timeIntervalSince1970: 1_000)
         let usZh = ExitIPLocation(

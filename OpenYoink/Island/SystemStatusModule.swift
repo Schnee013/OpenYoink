@@ -219,8 +219,26 @@ enum SystemProcessAggregator {
         regularApps: [RegularAppInfo],
         limit: Int = 8
     ) -> [SystemProcessMetric] {
-        let regularByPID = Dictionary(uniqueKeysWithValues: regularApps.map { ($0.pid, $0) })
-        let parentByPID = Dictionary(uniqueKeysWithValues: samples.map { ($0.pid, $0.parentPID) })
+        // NSWorkspace.runningApplications can occasionally expose multiple
+        // transient entries with pid == -1 (or duplicate PIDs during relaunch),
+        // and proc_listallpids is an unlocked kernel snapshot that may repeat a
+        // PID. Filter invalid PIDs and deduplicate instead of trapping.
+        let regularByPID = Dictionary(
+            regularApps.filter { $0.pid > 0 }.map { ($0.pid, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        var seenSamplePIDs: Set<pid_t> = []
+        var uniqueSamples: [ProcessSample] = []
+        uniqueSamples.reserveCapacity(samples.count)
+        for sample in samples where sample.pid > 0 {
+            if seenSamplePIDs.insert(sample.pid).inserted {
+                uniqueSamples.append(sample)
+            }
+        }
+        let parentByPID = Dictionary(
+            uniqueSamples.map { ($0.pid, $0.parentPID) },
+            uniquingKeysWith: { first, _ in first }
+        )
 
         struct Bucket {
             let id: String
@@ -235,7 +253,7 @@ enum SystemProcessAggregator {
 
         var buckets: [String: Bucket] = [:]
 
-        for sample in samples {
+        for sample in uniqueSamples {
             let owner = nearestRegularAncestor(
                 for: sample.pid,
                 regularByPID: regularByPID,
@@ -506,7 +524,9 @@ actor SystemStatusSampler: SystemStatusProviding {
 
     private static func runningWorkspaceSnapshot() async -> WorkspaceSnapshot {
         await MainActor.run {
-            let apps = NSWorkspace.shared.runningApplications.filter { !$0.isTerminated }
+            let apps = NSWorkspace.shared.runningApplications.filter {
+                !$0.isTerminated && $0.processIdentifier > 0
+            }
             let regular = apps.compactMap { application -> SystemProcessAggregator.RegularAppInfo? in
                 guard application.activationPolicy == .regular else { return nil }
                 return .init(
@@ -552,9 +572,11 @@ actor SystemStatusSampler: SystemStatusProviding {
         at date: Date
     ) -> [SystemProcessMetric] {
         let workspaceNameByPID = Dictionary(
-            uniqueKeysWithValues: workspace.allWorkspaceApps.map { ($0.pid, $0.name) }
+            workspace.allWorkspaceApps.filter { $0.pid > 0 }.map { ($0.pid, $0.name) },
+            uniquingKeysWith: { first, _ in first }
         )
 
+        var seenPIDs: Set<pid_t> = []
         var candidatePIDs: [pid_t] = []
         let estimatedCount = proc_listallpids(nil, 0)
         if estimatedCount > 0 {
@@ -564,12 +586,20 @@ actor SystemStatusSampler: SystemStatusProviding {
                 Int32(buffer.count * MemoryLayout<pid_t>.stride)
             ))
             if actualCount > 0 {
-                candidatePIDs = Array(buffer.prefix(actualCount)).filter { $0 > 0 }
+                for pid in buffer.prefix(actualCount) where pid > 0 {
+                    if seenPIDs.insert(pid).inserted {
+                        candidatePIDs.append(pid)
+                    }
+                }
             }
         }
         if candidatePIDs.isEmpty {
             // Fallback if run inside a restricted sandbox where proc_listallpids returns 0.
-            candidatePIDs = workspace.allWorkspaceApps.map(\.pid).filter { $0 > 0 }
+            for app in workspace.allWorkspaceApps where app.pid > 0 {
+                if seenPIDs.insert(app.pid).inserted {
+                    candidatePIDs.append(app.pid)
+                }
+            }
         }
 
         var nextCounters: [pid_t: ProcessCounter] = [:]
