@@ -67,9 +67,9 @@ final class IslandGeometryResolverTests: XCTestCase {
 
     func testFloatingPresentationOnlyShrinksAnIdleCollapsedFloatingIsland() {
         func resolve(_ style: IslandFloatingIdleStyle, notch: Bool = false, expanded: Bool = false,
-                     urgent: Bool = false, revealed: Bool = false) -> IslandFloatingPresentation {
+                     urgent: Bool = false, activeTimer: Bool = false, revealed: Bool = false) -> IslandFloatingPresentation {
             .resolve(style: style, hasPhysicalNotch: notch, isExpanded: expanded,
-                     hasUrgentActivity: urgent, isRevealed: revealed)
+                     hasUrgentActivity: urgent, hasActiveTimer: activeTimer, isRevealed: revealed)
         }
         XCTAssertEqual(resolve(.capsule), .capsule)
         XCTAssertEqual(resolve(.dot), .dot)
@@ -77,6 +77,8 @@ final class IslandGeometryResolverTests: XCTestCase {
         XCTAssertEqual(resolve(.dot, notch: true), .capsule)
         XCTAssertEqual(resolve(.hidden, expanded: true), .capsule)
         XCTAssertEqual(resolve(.hidden, urgent: true), .capsule)
+        XCTAssertEqual(resolve(.hidden, activeTimer: true), .capsule)
+        XCTAssertEqual(resolve(.dot, activeTimer: true), .capsule)
         XCTAssertEqual(resolve(.dot, revealed: true), .capsule)
     }
 

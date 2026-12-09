@@ -51,6 +51,13 @@ final class IslandTimerStore: IslandModule {
         case running(endDate: Date, originalDuration: TimeInterval)
         case paused(remaining: TimeInterval, originalDuration: TimeInterval)
         case finished(originalDuration: TimeInterval)
+
+        var isActive: Bool {
+            switch self {
+            case .running, .paused: true
+            case .idle, .finished: false
+            }
+        }
     }
 
     private struct PersistedState: Codable {

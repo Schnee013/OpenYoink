@@ -34,8 +34,9 @@ enum IslandFloatingPresentation: Equatable, Sendable {
                         hasPhysicalNotch: Bool,
                         isExpanded: Bool,
                         hasUrgentActivity: Bool,
+                        hasActiveTimer: Bool = false,
                         isRevealed: Bool) -> Self {
-        guard !hasPhysicalNotch, !isExpanded, !hasUrgentActivity, !isRevealed else {
+        guard !hasPhysicalNotch, !isExpanded, !hasUrgentActivity, !hasActiveTimer, !isRevealed else {
             return .capsule
         }
         switch style {
