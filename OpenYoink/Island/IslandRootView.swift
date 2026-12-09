@@ -196,7 +196,7 @@ struct IslandRootView: View {
     }
 
     private var floatingIdleDot: some View {
-        let activity = coordinator.primaryActivity()
+        let activity = compactActivity
         let ring = activity != nil
             ? activityTint(activity)
             : (silentSystemSeverityColor ?? .white)
@@ -231,6 +231,7 @@ struct IslandRootView: View {
                         compactSummary
                         Spacer(minLength: 4)
                         compactTrailing
+                            .layoutPriority(1)
                     }
                     .padding(.horizontal, attachedToScreenTop ? 14 : 12)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -293,7 +294,7 @@ struct IslandRootView: View {
 
     @ViewBuilder
     private var compactLeading: some View {
-        let activity = coordinator.primaryActivity()
+        let activity = compactActivity
         Image(systemName: activity?.systemImage
               ?? defaultModuleDescriptor?.systemImage
               ?? "tray.full")
@@ -301,7 +302,7 @@ struct IslandRootView: View {
             .foregroundStyle(activityTint(activity))
             .opacity(compactIsHighlighted || activity != nil ? 1 : 0.72)
             .overlay(alignment: .topTrailing) {
-                if let tint = silentSystemSeverityColor {
+                if activity?.moduleID != .timer, let tint = silentSystemSeverityColor {
                     Circle()
                         .fill(tint)
                         .frame(width: 5, height: 5)
@@ -341,18 +342,19 @@ struct IslandRootView: View {
             }
         }
         .foregroundStyle(.white)
-        .opacity(compactIsHighlighted || coordinator.primaryActivity() != nil ? 1 : 0.72)
+        .opacity(compactIsHighlighted || compactActivity != nil ? 1 : 0.72)
         .accessibilityHidden(true)
     }
 
     @ViewBuilder
     private var compactSummary: some View {
-        if let activity = coordinator.primaryActivity() {
+        if let activity = compactActivity {
             if activity.id == "timer.running" {
                 Text(activity.title)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.white.opacity(0.92))
                     .lineLimit(1)
+                    .truncationMode(.tail)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(activity.title)
@@ -372,20 +374,20 @@ struct IslandRootView: View {
                   let total = systemStatusStore.snapshot.memoryTotalBytes,
                   total > 0 {
             let memPct = Int((Double(used) / Double(total) * 100).rounded())
-            HStack(spacing: 4) {
-                Text("CPU \(Int((cpu * 100).rounded()))% · MEM \(memPct)%")
-                    .font(.caption2.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(systemStatusStore.snapshot.memorySeverity.indicatorColor ?? .white)
-                if let tint = silentSystemSeverityColor {
-                    Circle().fill(tint).frame(width: 5, height: 5)
-                }
-            }
+            Text("CPU \(Int((cpu * 100).rounded()))% · MEM \(memPct)%")
+                .font(.caption2.monospacedDigit().weight(.semibold))
+                .foregroundStyle(systemStatusStore.snapshot.memorySeverity.indicatorColor ?? .white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
         } else if registry.isEnabled(.folders), !favoriteFoldersStore.items.isEmpty {
             Text("Quick Access · \(favoriteFoldersStore.items.count)")
                 .font(.caption2.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         } else {
             Text(String(localized: "Shelf"))
                 .font(.caption.weight(.semibold))
+                .lineLimit(1)
         }
     }
 
@@ -491,8 +493,32 @@ struct IslandRootView: View {
             : String(localized: "Pin Island")
     }
 
+    static func resolvedCompactActivity(
+        primary: IslandActivity?,
+        timerEnabled: Bool,
+        timerState: IslandTimerStore.State,
+        timerLiveActivity: IslandActivity?
+    ) -> IslandActivity? {
+        if let primary {
+            return primary
+        }
+        guard timerEnabled, timerState.isActive else {
+            return nil
+        }
+        return timerLiveActivity
+    }
+
+    private var compactActivity: IslandActivity? {
+        Self.resolvedCompactActivity(
+            primary: coordinator.primaryActivity(),
+            timerEnabled: registry.isEnabled(.timer),
+            timerState: timerStore.state,
+            timerLiveActivity: timerStore.liveActivity
+        )
+    }
+
     private var compactAccessibilityLabel: String {
-        if let activity = coordinator.primaryActivity() {
+        if let activity = compactActivity {
             return [activity.title, activity.detail].compactMap { $0 }.joined(separator: ", ")
         }
         if registry.isEnabled(.shelf) {
@@ -509,7 +535,7 @@ struct IslandRootView: View {
     }
 
     private var defaultOpenModule: IslandModuleID {
-        if let activity = coordinator.primaryActivity(), registry.isEnabled(activity.moduleID) {
+        if let activity = compactActivity, registry.isEnabled(activity.moduleID) {
             return activity.moduleID
         }
         return defaultModuleDescriptor?.id ?? .shelf
