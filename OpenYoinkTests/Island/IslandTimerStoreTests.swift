@@ -191,4 +191,58 @@ final class IslandTimerStoreTests: XCTestCase {
         let restored = IslandTimerStore(defaults: defaults)
         XCTAssertEqual(restored.goal.count, 80)
     }
+
+    func testResolvedCompactActivitySurfacesActiveTimerRegardlessOfSelectedModule() throws {
+        let (defaults, name) = try suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+
+        let timer = IslandTimerStore(defaults: defaults)
+        timer.setGoal("Write notes")
+        timer.start(duration: 90)
+        defer { timer.stop() }
+
+        let running = IslandRootView.resolvedCompactActivity(
+            primary: nil,
+            timerEnabled: true,
+            timerState: timer.state,
+            timerLiveActivity: timer.liveActivity
+        )
+        XCTAssertEqual(running?.id, "timer.running")
+        XCTAssertEqual(running?.title, "Write notes")
+        XCTAssertEqual(running?.systemImage, "scope")
+
+        timer.pause()
+        let paused = IslandRootView.resolvedCompactActivity(
+            primary: nil,
+            timerEnabled: true,
+            timerState: timer.state,
+            timerLiveActivity: timer.liveActivity
+        )
+        XCTAssertEqual(paused?.id, "timer.running")
+
+        let disabled = IslandRootView.resolvedCompactActivity(
+            primary: nil,
+            timerEnabled: false,
+            timerState: timer.state,
+            timerLiveActivity: timer.liveActivity
+        )
+        XCTAssertNil(disabled)
+
+        let transfer = IslandActivity(
+            id: "folders.copy",
+            moduleID: .folders,
+            priority: .transfer,
+            title: "Copying",
+            detail: "1 of 2",
+            systemImage: "doc.on.doc",
+            expiresAt: nil
+        )
+        let overridden = IslandRootView.resolvedCompactActivity(
+            primary: transfer,
+            timerEnabled: true,
+            timerState: timer.state,
+            timerLiveActivity: timer.liveActivity
+        )
+        XCTAssertEqual(overridden?.id, "folders.copy")
+    }
 }

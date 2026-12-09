@@ -276,23 +276,35 @@ final class IslandTimerStore: IslandModule {
         }
     }
 
-    private func publishActivity() {
+    var liveActivity: IslandActivity? {
         switch state {
         case .idle:
-            onActivity?(nil)
+            return nil
         case .running, .paused:
-            onActivity?(.init(id: "timer.running", moduleID: .timer,
-                              priority: .selectedModule,
-                              title: activityTitle,
-                              detail: formattedRemaining,
-                              systemImage: mode.systemImage, expiresAt: nil))
+            return IslandActivity(
+                id: "timer.running",
+                moduleID: .timer,
+                priority: .selectedModule,
+                title: activityTitle,
+                detail: formattedRemaining,
+                systemImage: mode.systemImage,
+                expiresAt: nil
+            )
         case .finished:
-            onActivity?(.init(id: "timer.finished", moduleID: .timer,
-                              priority: .timerFinished,
-                              title: String(localized: "Timer finished"),
-                              detail: nil, systemImage: "timer",
-                              expiresAt: nil))
+            return IslandActivity(
+                id: "timer.finished",
+                moduleID: .timer,
+                priority: .timerFinished,
+                title: String(localized: "Timer finished"),
+                detail: nil,
+                systemImage: "timer",
+                expiresAt: nil
+            )
         }
+    }
+
+    private func publishActivity() {
+        onActivity?(liveActivity)
     }
 
     private var activityTitle: String {
