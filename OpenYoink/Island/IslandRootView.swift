@@ -318,9 +318,20 @@ struct IslandRootView: View {
                     .controlSize(.mini)
             } else if registry.isEnabled(.timer), case .running = timerStore.state {
                 Text(timerStore.formattedRemaining)
-                    .font(.caption2.monospacedDigit().weight(.semibold))
+                    .font(.caption.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
+            } else if registry.isEnabled(.timer), case .paused = timerStore.state {
+                HStack(spacing: 3) {
+                    Image(systemName: "pause.fill")
+                        .font(.system(size: 8.5, weight: .bold))
+                    Text(timerStore.formattedRemaining)
+                        .font(.caption.monospacedDigit().weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+                .foregroundStyle(.orange)
             } else if registry.isEnabled(.shelf) {
                 Text("\(shelfStore.items.count)")
                     .font(.caption.monospacedDigit().weight(.semibold))
@@ -337,15 +348,22 @@ struct IslandRootView: View {
     @ViewBuilder
     private var compactSummary: some View {
         if let activity = coordinator.primaryActivity() {
-            VStack(alignment: .leading, spacing: 0) {
+            if activity.id == "timer.running" {
                 Text(activity.title)
                     .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.92))
                     .lineLimit(1)
-                if let detail = activity.detail {
-                    Text(detail)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(activity.title)
+                        .font(.caption.weight(.semibold))
                         .lineLimit(1)
+                    if let detail = activity.detail {
+                        Text(detail)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
             }
         } else if registry.isEnabled(.system),
@@ -498,6 +516,10 @@ struct IslandRootView: View {
     }
 
     private func activityTint(_ activity: IslandActivity?) -> Color {
+        if activity?.id == "timer.running" {
+            if case .paused = timerStore.state { return .orange }
+            return timerStore.mode == .focus ? .accentColor : .green
+        }
         switch activity?.priority {
         case .criticalBattery: return .red
         case .systemWarning: return .orange

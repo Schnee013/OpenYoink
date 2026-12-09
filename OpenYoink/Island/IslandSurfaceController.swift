@@ -245,7 +245,9 @@ final class IslandSurfaceController: NSObject {
     private func refreshFloatingPresentation(layout: IslandGeometryResolver.Layout) {
         let coordinator = islandActivityCoordinator
         let urgent = (coordinator.primaryActivity()?.priority ?? .shelfSummary) >= .powerChange
-        if layout.hasPhysicalNotch || settings.islandFloatingIdleStyle == .capsule {
+        let hasActiveTimer = islandModuleRegistry.isEnabled(.timer)
+            && modules.islandTimerStore.state.isActive
+        if layout.hasPhysicalNotch || settings.islandFloatingIdleStyle == .capsule || hasActiveTimer {
             isFloatingIslandRevealed = false
             floatingConcealTask?.cancel()
             floatingConcealTask = nil
@@ -255,6 +257,7 @@ final class IslandSurfaceController: NSObject {
             hasPhysicalNotch: layout.hasPhysicalNotch,
             isExpanded: coordinator.surfaceState != .compact,
             hasUrgentActivity: urgent,
+            hasActiveTimer: hasActiveTimer,
             isRevealed: isFloatingIslandRevealed
         )
         let current = coordinator.floatingPresentation
