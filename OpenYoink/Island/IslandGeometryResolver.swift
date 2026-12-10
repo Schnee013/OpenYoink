@@ -69,6 +69,10 @@ enum IslandGeometryResolver {
         var activationFrame: CGRect
         /// The full screen, so the floating Island can reveal from its top edge.
         var screenFrame: CGRect = .zero
+        /// Leftmost X of visible right-hand menu bar status items on this
+        /// screen, used to prevent top-attached pills and hover strips from
+        /// covering status icons (such as iBar).
+        var rightStatusItemMinX: CGFloat? = nil
 
         init(
             hasPhysicalNotch: Bool,
@@ -77,7 +81,8 @@ enum IslandGeometryResolver {
             compactFrame: CGRect,
             expandedFrame: CGRect,
             activationFrame: CGRect,
-            screenFrame: CGRect = .zero
+            screenFrame: CGRect = .zero,
+            rightStatusItemMinX: CGFloat? = nil
         ) {
             self.hasPhysicalNotch = hasPhysicalNotch
             self.attachedToScreenTop = attachedToScreenTop ?? hasPhysicalNotch
@@ -86,6 +91,7 @@ enum IslandGeometryResolver {
             self.expandedFrame = expandedFrame
             self.activationFrame = activationFrame
             self.screenFrame = screenFrame
+            self.rightStatusItemMinX = rightStatusItemMinX
         }
 
         /// Window frame for the idle dot: centred on the pill's top edge. The
@@ -101,10 +107,18 @@ enum IslandGeometryResolver {
         /// The pointer pinned to the top edge reports `y == screenFrame.maxY`,
         /// which `CGRect.contains` excludes, so the zone reaches past it.
         var floatingEdgeRevealFrame: CGRect {
-            CGRect(x: compactFrame.minX - 24,
-                   y: screenFrame.maxY - 4,
-                   width: compactFrame.width + 48,
-                   height: 8)
+            let rawMinX = compactFrame.minX - 24
+            let rawMaxX = compactFrame.maxX + 24
+            let clampedMaxX: CGFloat
+            if attachedToScreenTop, let rightLimit = rightStatusItemMinX {
+                clampedMaxX = max(compactFrame.maxX, min(rawMaxX, rightLimit - 4))
+            } else {
+                clampedMaxX = rawMaxX
+            }
+            return CGRect(x: rawMinX,
+                          y: screenFrame.maxY - 4,
+                          width: max(0, clampedMaxX - rawMinX),
+                          height: 8)
         }
 
         /// Once revealed, the pill stays while the pointer is on it or in the
@@ -174,6 +188,13 @@ enum IslandGeometryResolver {
     /// keeping the top edge fused to the screen hardware.
     static let physicalNotchClickExtension: CGFloat = 10
     static let floatingCompactSize = CGSize(width: 224, height: 38)
+    /// Slim top-attached pill width for active Focus/Break countdown
+    /// (colored icon + countdown only) so it stays centered without colliding
+    /// with right-hand menu bar icons or iBar.
+    static let topAttachedTimerCompactWidth: CGFloat = 104
+    /// Minimum horizontal gap kept between a top-attached non-notch pill and
+    /// the leftmost right-hand status item.
+    static let topAttachedStatusItemClearance: CGFloat = 8
     static let floatingDotHitSize = CGSize(width: 44, height: 22)
     static let floatingDotDiameter: CGFloat = 10
     static let maximumExpandedWidth: CGFloat = 580
@@ -283,7 +304,9 @@ enum IslandGeometryResolver {
     static func resolve(
         screen: ScreenGeometry,
         preferredExpandedHeight: CGFloat = expandedPreferredHeight,
-        displayStyle: IslandDisplayStyle = .automatic
+        displayStyle: IslandDisplayStyle = .automatic,
+        preferredTopAttachedCompactWidth: CGFloat? = nil,
+        rightStatusItemMinX: CGFloat? = nil
     ) -> Layout {
         let left = screen.auxiliaryTopLeftArea
         let right = screen.auxiliaryTopRightArea
@@ -318,13 +341,27 @@ enum IslandGeometryResolver {
             horizontalAnchor = housing.midX
         } else if attachedToScreenTop {
             // Non-notch screen in Notch (top-attached) style: fuse flush to
-            // screen.frame.maxY with no wasted physical camera clearance.
+            // screen.frame.maxY with no wasted physical camera clearance, and
+            // shift left if right-hand status items (e.g. iBar) approach center.
             housing = .zero
             let menuBarHeight = max(0, screen.frame.maxY - screen.visibleFrame.maxY)
             let compactHeight = min(34, max(26, menuBarHeight))
-            compact = CGRect(x: screen.frame.midX - floatingCompactSize.width / 2,
+            let compactWidth = min(
+                max(80, screen.frame.width - 24),
+                preferredTopAttachedCompactWidth ?? floatingCompactSize.width
+            )
+            let centeredX = screen.frame.midX - compactWidth / 2
+            let compactX: CGFloat
+            if let rightLimit = rightStatusItemMinX {
+                let maxAllowedX = rightLimit - topAttachedStatusItemClearance - compactWidth
+                let minAllowedX = screen.frame.minX + 12
+                compactX = max(minAllowedX, min(centeredX, maxAllowedX))
+            } else {
+                compactX = centeredX
+            }
+            compact = CGRect(x: compactX,
                              y: screen.frame.maxY - compactHeight,
-                             width: floatingCompactSize.width,
+                             width: compactWidth,
                              height: compactHeight)
             topAnchor = screen.frame.maxY
             horizontalAnchor = screen.frame.midX
@@ -365,6 +402,85 @@ enum IslandGeometryResolver {
                       compactFrame: compact.integral,
                       expandedFrame: expanded.integral,
                       activationFrame: activation.integral,
-                      screenFrame: screen.frame)
+                      screenFrame: screen.frame,
+                      rightStatusItemMinX: attachedToScreenTop && !hasNotch ? rightStatusItemMinX : nil)
+    }
+}
+
+/// Pure geometry filter for right-hand macOS menu-bar status items (`layer == 25`),
+/// keeping multi-monitor coordinate conversion and spacer exclusion unit-testable.
+enum MenuBarStatusItemLocator {
+    struct WindowInfo: Equatable, Sendable {
+        /// CoreGraphics global display coordinates (top-left origin on primary display).
+        var bounds: CGRect
+        var layer: Int
+        var alpha: CGFloat
+    }
+
+    static let statusWindowLayer: Int = Int(CGWindowLevelForKey(.statusWindow))
+    /// Exclude invisible wide spacer status items used by menu-bar managers
+    /// (Hidden Bar, Ice, Bartender, iBar) to push hidden icons off-screen.
+    static let maximumNormalStatusItemWidth: CGFloat = 260
+    /// Real right-hand status items live in the right portion of the menu bar.
+    static let minimumScreenWidthFraction: CGFloat = 0.35
+
+    static func leftmostStatusItemX(
+        on screen: IslandGeometryResolver.ScreenGeometry,
+        primaryScreenHeight: CGFloat,
+        windows: [WindowInfo]
+    ) -> CGFloat? {
+        let menuBarHeight = max(0, screen.frame.maxY - screen.visibleFrame.maxY)
+        guard menuBarHeight > 0 else { return nil }
+        let screenTopCGY = primaryScreenHeight - screen.frame.maxY
+        let maxHeight = max(44, menuBarHeight + 8)
+        let minAllowedX = screen.frame.minX + screen.frame.width * minimumScreenWidthFraction
+
+        var leftmost: CGFloat?
+        for window in windows {
+            guard window.layer == statusWindowLayer,
+                  window.alpha > 0.01,
+                  window.bounds.width > 0,
+                  window.bounds.width <= maximumNormalStatusItemWidth,
+                  window.bounds.height > 0,
+                  window.bounds.height <= maxHeight,
+                  abs(window.bounds.minY - screenTopCGY) <= 8,
+                  window.bounds.minX >= minAllowedX,
+                  window.bounds.maxX <= screen.frame.maxX + 2 else {
+                continue
+            }
+            if let existing = leftmost {
+                leftmost = min(existing, window.bounds.minX)
+            } else {
+                leftmost = window.bounds.minX
+            }
+        }
+        return leftmost
+    }
+
+    @MainActor
+    static func currentLeftmostStatusItemX(
+        on screen: IslandGeometryResolver.ScreenGeometry
+    ) -> CGFloat? {
+        guard let rawList = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID)
+                as? [[String: Any]] else {
+            return nil
+        }
+        let primaryHeight = (NSScreen.screens.first { $0.frame.origin == .zero }
+            ?? NSScreen.screens.first)?.frame.height ?? screen.frame.height
+        let windows: [WindowInfo] = rawList.compactMap { entry in
+            guard let layer = entry[kCGWindowLayer as String] as? Int,
+                  layer == statusWindowLayer,
+                  let boundsDict = entry[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: boundsDict) else {
+                return nil
+            }
+            let alpha = (entry[kCGWindowAlpha as String] as? Double).map { CGFloat($0) } ?? 1
+            return WindowInfo(bounds: bounds, layer: layer, alpha: alpha)
+        }
+        return leftmostStatusItemX(
+            on: screen,
+            primaryScreenHeight: primaryHeight,
+            windows: windows
+        )
     }
 }

@@ -225,6 +225,14 @@ struct IslandRootView: View {
             } label: {
                 if hasPhysicalNotch {
                     physicalNotchCompactContent
+                } else if usesCompactTopAttachedTimerPill {
+                    HStack(spacing: 7) {
+                        compactLeading
+                        compactTrailing
+                            .layoutPriority(1)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     HStack(spacing: 8) {
                         compactLeading
@@ -465,6 +473,10 @@ struct IslandRootView: View {
 
     private var attachedToScreenTop: Bool {
         coordinator.currentLayout?.attachedToScreenTop ?? hasPhysicalNotch
+    }
+
+    private var usesCompactTopAttachedTimerPill: Bool {
+        !hasPhysicalNotch && attachedToScreenTop && compactActivity?.id == "timer.running"
     }
 
     private var compactIsHighlighted: Bool {
