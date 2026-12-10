@@ -343,6 +343,94 @@ final class IslandGeometryResolverTests: XCTestCase {
         XCTAssertEqual(layout.expandedFrame.maxY, notchScreen.visibleFrame.maxY - 8)
     }
 
+    func testTopAttachedTimerPillUsesSlimWidthAndAvoidsRightStatusItems() {
+        let screen = IslandGeometryResolver.ScreenGeometry(
+            frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+            visibleFrame: CGRect(x: 0, y: 0, width: 1440, height: 869),
+            safeAreaTop: 0,
+            auxiliaryTopLeftArea: .zero,
+            auxiliaryTopRightArea: .zero
+        )
+        // With iBarStatusItem at x = 789, a 104 pt slim timer pill stays dead-center
+        // (668..772) with 17 pt clearance, and its hover strip stops before x = 789.
+        let timerLayout = IslandGeometryResolver.resolve(
+            screen: screen,
+            displayStyle: .notch,
+            preferredTopAttachedCompactWidth: IslandGeometryResolver.topAttachedTimerCompactWidth,
+            rightStatusItemMinX: 789
+        )
+        XCTAssertEqual(timerLayout.compactFrame.width, 104)
+        XCTAssertEqual(timerLayout.compactFrame.midX, 720, accuracy: 1)
+        XCTAssertLessThanOrEqual(timerLayout.compactFrame.maxX, 789 - 8)
+        XCTAssertLessThanOrEqual(timerLayout.floatingEdgeRevealFrame.maxX, 789 - 4)
+        XCTAssertFalse(timerLayout.containsHoverActivationPoint(
+            CGPoint(x: 795, y: 900),
+            floatingPresentation: .capsule
+        ))
+
+        // A standard 224 pt pill shifts left to keep an 8 pt gap before x = 789.
+        let standardLayout = IslandGeometryResolver.resolve(
+            screen: screen,
+            displayStyle: .notch,
+            rightStatusItemMinX: 789
+        )
+        XCTAssertEqual(standardLayout.compactFrame.width, 224)
+        XCTAssertEqual(standardLayout.compactFrame.maxX, 781)
+        XCTAssertEqual(standardLayout.compactFrame.minX, 557)
+        XCTAssertLessThanOrEqual(standardLayout.floatingEdgeRevealFrame.maxX, 785)
+    }
+
+    func testMenuBarStatusItemLocatorFiltersOverlaysAndWideSpacers() {
+        let primary = IslandGeometryResolver.ScreenGeometry(
+            frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+            visibleFrame: CGRect(x: 0, y: 0, width: 1440, height: 869),
+            safeAreaTop: 0,
+            auxiliaryTopLeftArea: .zero,
+            auxiliaryTopRightArea: .zero
+        )
+        let statusLayer = MenuBarStatusItemLocator.statusWindowLayer
+        let windows: [MenuBarStatusItemLocator.WindowInfo] = [
+            // Full-width overlay (e.g. iBarmenu at layer 101) — ignored
+            .init(bounds: CGRect(x: 0, y: -1, width: 1440, height: 31), layer: 101, alpha: 1),
+            // Ultra-wide hidden-icon separator (e.g. Ice / Hidden Bar) — ignored
+            .init(bounds: CGRect(x: 100, y: 0, width: 2000, height: 30), layer: statusLayer, alpha: 1),
+            // Invisible status item — ignored
+            .init(bounds: CGRect(x: 650, y: 0, width: 32, height: 30), layer: statusLayer, alpha: 0),
+            // Real iBar status item and clock
+            .init(bounds: CGRect(x: 789, y: 0, width: 34, height: 30), layer: statusLayer, alpha: 1),
+            .init(bounds: CGRect(x: 1300, y: 0, width: 140, height: 30), layer: statusLayer, alpha: 1),
+        ]
+        XCTAssertEqual(
+            MenuBarStatusItemLocator.leftmostStatusItemX(
+                on: primary,
+                primaryScreenHeight: 900,
+                windows: windows
+            ),
+            789
+        )
+
+        // Secondary display placed above primary (AppKit y = 900..1980 -> CG y = -1080)
+        let upperExternal = IslandGeometryResolver.ScreenGeometry(
+            frame: CGRect(x: 0, y: 900, width: 1920, height: 1080),
+            visibleFrame: CGRect(x: 0, y: 900, width: 1920, height: 1055),
+            safeAreaTop: 0,
+            auxiliaryTopLeftArea: .zero,
+            auxiliaryTopRightArea: .zero
+        )
+        let externalWindows: [MenuBarStatusItemLocator.WindowInfo] = [
+            .init(bounds: CGRect(x: 789, y: 0, width: 34, height: 30), layer: statusLayer, alpha: 1),
+            .init(bounds: CGRect(x: 1400, y: -1080, width: 40, height: 25), layer: statusLayer, alpha: 1),
+        ]
+        XCTAssertEqual(
+            MenuBarStatusItemLocator.leftmostStatusItemX(
+                on: upperExternal,
+                primaryScreenHeight: 900,
+                windows: externalWindows
+            ),
+            1400
+        )
+    }
+
     private func geometry(x: CGFloat, width: CGFloat,
                           height: CGFloat) -> IslandGeometryResolver.ScreenGeometry {
         .init(frame: CGRect(x: x, y: 0, width: width, height: height),

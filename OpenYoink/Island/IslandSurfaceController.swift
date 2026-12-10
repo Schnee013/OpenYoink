@@ -63,6 +63,8 @@ final class IslandSurfaceController: NSObject {
     /// dot; shrinking the window first would clip that animation.
     private var isFloatingShrinkPending = false
     private var islandFrameTransition = ShelfFrameTransitionState()
+    private var cachedRightStatusItemMinX: (screenFrame: CGRect, value: CGFloat?, fetchedAt: TimeInterval)?
+    private static let statusItemCacheTTL: TimeInterval = 1.5
     init(panel: ShelfPanel, settings: SettingsStore, modules: IslandModules,
          shelfStore: ShelfStore,
          transferStore: TransferStore,
@@ -214,7 +216,7 @@ final class IslandSurfaceController: NSObject {
     }
 
     func islandTargetFrame() -> NSRect {
-        let layout = islandLayout()
+        let layout = islandLayout(refreshStatusItems: true)
         islandActivityCoordinator.currentLayout = layout
         refreshFloatingPresentation(layout: layout)
         if islandActivityCoordinator.surfaceState.isExpanded { return layout.expandedFrame }
@@ -340,7 +342,7 @@ final class IslandSurfaceController: NSObject {
         islandActivityCoordinator.floatingPresentation = .capsule
         panel.ignoresMouseEvents = false
 
-        let layout = islandLayout()
+        let layout = islandLayout(refreshStatusItems: true)
         islandActivityCoordinator.currentLayout = layout
         // Require the pointer to enter before auto-collapsing only when the
         // panel was opened remotely (e.g. keyboard hotkey or timer alert while
@@ -383,8 +385,26 @@ final class IslandSurfaceController: NSObject {
         return topInset + bottomInset + contentHeight
     }
 
-    private func islandLayout(at point: CGPoint = NSEvent.mouseLocation)
-        -> IslandGeometryResolver.Layout {
+    private func rightStatusItemMinX(
+        for screen: IslandGeometryResolver.ScreenGeometry,
+        forceRefresh: Bool = false
+    ) -> CGFloat? {
+        let now = ProcessInfo.processInfo.systemUptime
+        if !forceRefresh,
+           let cached = cachedRightStatusItemMinX,
+           cached.screenFrame == screen.frame,
+           now - cached.fetchedAt < Self.statusItemCacheTTL {
+            return cached.value
+        }
+        let measured = MenuBarStatusItemLocator.currentLeftmostStatusItemX(on: screen)
+        cachedRightStatusItemMinX = (screen.frame, measured, now)
+        return measured
+    }
+
+    private func islandLayout(
+        at point: CGPoint = NSEvent.mouseLocation,
+        refreshStatusItems: Bool = false
+    ) -> IslandGeometryResolver.Layout {
         let geometry: IslandGeometryResolver.ScreenGeometry
         if let screen = IslandScreenCatalog.selectedScreen(
             for: settings.islandDisplayTarget,
@@ -400,10 +420,29 @@ final class IslandSurfaceController: NSObject {
                 auxiliaryTopRightArea: .zero
             )
         }
+        let hasNotch = IslandGeometryResolver.hasPhysicalNotch(
+            screen: geometry,
+            displayStyle: settings.islandDisplayStyle
+        )
+        let usesNonNotchTopAttached = !hasNotch && settings.islandDisplayStyle == .notch
+        let compactActivity = IslandRootView.resolvedCompactActivity(
+            primary: islandActivityCoordinator.primaryActivity(),
+            timerEnabled: islandModuleRegistry.isEnabled(.timer),
+            timerState: modules.islandTimerStore.state,
+            timerLiveActivity: modules.islandTimerStore.liveActivity
+        )
+        let preferredTopAttachedWidth: CGFloat? = compactActivity?.id == "timer.running"
+            ? IslandGeometryResolver.topAttachedTimerCompactWidth
+            : nil
+        let rightLimit: CGFloat? = usesNonNotchTopAttached
+            ? rightStatusItemMinX(for: geometry, forceRefresh: refreshStatusItems)
+            : nil
         return IslandGeometryResolver.resolve(
             screen: geometry,
             preferredExpandedHeight: preferredExpandedHeight(for: geometry),
-            displayStyle: settings.islandDisplayStyle
+            displayStyle: settings.islandDisplayStyle,
+            preferredTopAttachedCompactWidth: preferredTopAttachedWidth,
+            rightStatusItemMinX: rightLimit
         )
     }
 
