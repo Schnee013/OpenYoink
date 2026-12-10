@@ -543,8 +543,7 @@ struct IslandRootView: View {
 
     private func activityTint(_ activity: IslandActivity?) -> Color {
         if activity?.id == "timer.running" {
-            if case .paused = timerStore.state { return .orange }
-            return timerStore.mode == .focus ? .accentColor : .green
+            return timerStore.mode.accentTint
         }
         switch activity?.priority {
         case .criticalBattery: return .red

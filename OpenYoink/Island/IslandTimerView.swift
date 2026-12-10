@@ -38,7 +38,7 @@ enum IslandTimerMinutesParser {
     }
 }
 
-private extension IslandTimerStore.Mode {
+extension IslandTimerStore.Mode {
     var accentTint: Color {
         switch self {
         case .focus: Color(red: 0.22, green: 0.86, blue: 0.48)
