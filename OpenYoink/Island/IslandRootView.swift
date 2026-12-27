@@ -251,8 +251,6 @@ struct IslandRootView: View {
             .accessibilityHint(Text("Open OpenYoink Island"))
             .help(Text("Open OpenYoink Island"))
         }
-        // The panel keeps a transparent strip below the real camera housing so
-        // clicking remains easy. Only the content above draws pixels.
         .contentShape(Rectangle())
         .background {
             if !hasPhysicalNotch {
@@ -282,7 +280,6 @@ struct IslandRootView: View {
 
     private var physicalNotchCompactContent: some View {
         ZStack(alignment: .top) {
-            Color.clear
             IslandSurfaceShape(attachedToScreenTop: true, cornerRadius: 11)
                 .fill(Color.black)
                 .frame(height: coordinator.currentLayout?.topInset ?? 32)

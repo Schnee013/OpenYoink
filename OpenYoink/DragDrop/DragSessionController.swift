@@ -6,9 +6,12 @@ import SwiftUI
 @MainActor
 final class DragSessionController: NSObject, NSDraggingSource {
     private let contents: DragOutContents
-    var itemsForFolderCopy: [ShelfItem] { contents.items }
+    var itemsForIslandDrop: [ShelfItem] { contents.items }
+    var carriesShareableFiles: Bool {
+        contents.items.flattened.contains(where: IslandAirDropCoordinator.isShareableItem)
+    }
     var topLevelItemIDs: Set<UUID> { contents.topLevelIDs }
-    var acceptedByFolderCopy = false
+    var acceptedByIslandOverride = false
     var acceptedByShelfReorder = false
     var canReorderOnShelf: Bool {
         !topLevelItemIDs.isEmpty
@@ -93,8 +96,8 @@ final class DragSessionController: NSObject, NSDraggingSource {
         // End the gesture before auto-hide or the removal prompt can run a nested event loop.
         onSourceDragEnded?()
         defer { fileAccess = nil }
-        delivery?.noteDragSessionEnded()
-        if acceptedByFolderCopy || acceptedByShelfReorder {
+        delivery?.noteDragSessionEnded(carriesFiles: carriesShareableFiles)
+        if acceptedByIslandOverride || acceptedByShelfReorder {
             delivery?.noteSessionEnded(id: sessionID, accepted: false)
             return
         }

@@ -12,10 +12,14 @@ enum SettingsKeys {
     static let islandShelfEnabled = prefix + "islandShelfEnabled"
     static let preferredShelfSurface = prefix + "preferredShelfSurface"
     static let islandHoverRevealEnabled = prefix + "islandHoverRevealEnabled"
+    static let islandStrictHitBoxEnabled = prefix + "islandStrictHitBoxEnabled"
     static let islandHoverRevealDelay = prefix + "islandHoverRevealDelay"
     static let islandHoverCollapseDelay = prefix + "islandHoverCollapseDelay"
     static let islandDragApproachEnabled = prefix + "islandDragApproachEnabled"
     static let islandTimerEnabled = prefix + "islandTimerEnabled"
+    static let islandAdaptiveWorkspaceHeightEnabled = prefix + "islandAdaptiveWorkspaceHeightEnabled"
+    static let islandAirDropEnabled = prefix + "islandAirDropEnabled"
+    static let islandCompactTimerEnabled = prefix + "islandCompactTimerEnabled"
     static let islandDisplayStyle = prefix + "islandDisplayStyle"
     static let islandFloatingIdleStyle = prefix + "islandFloatingIdleStyle"
     static let islandModuleConfiguration = prefix + "islandModuleConfiguration"
@@ -58,10 +62,14 @@ enum SettingsKeys {
             islandShelfEnabled: true,
             preferredShelfSurface: SettingsStore.PreferredShelfSurface.island.rawValue,
             islandHoverRevealEnabled: true,
+            islandStrictHitBoxEnabled: true,
             islandHoverRevealDelay: SettingsStore.defaultIslandHoverRevealDelay,
             islandHoverCollapseDelay: SettingsStore.defaultIslandHoverCollapseDelay,
             islandDragApproachEnabled: true,
             islandTimerEnabled: true,
+            islandAdaptiveWorkspaceHeightEnabled: true,
+            islandAirDropEnabled: true,
+            islandCompactTimerEnabled: true,
             islandDisplayStyle: IslandDisplayStyle.notch.rawValue,
             islandFloatingIdleStyle: IslandFloatingIdleStyle.dot.rawValue,
             shelfWidth: 320.0,

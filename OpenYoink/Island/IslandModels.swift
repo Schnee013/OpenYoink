@@ -184,6 +184,8 @@ final class IslandActivityCoordinator {
             onStateDidChange?()
         }
     }
+    var isExternalFileDrag = false
+
     var isDraggingIntoIsland: Bool {
         activities["drag"] != nil || isPanelExternalDragActive
     }

@@ -17,8 +17,7 @@ final class IslandGeometryResolverTests: XCTestCase {
                        CGRect(x: 645, y: 944, width: 222, height: 38))
         XCTAssertEqual(layout.compactFrame.width,
                        222 + IslandGeometryResolver.compactWingWidth * 2)
-        XCTAssertEqual(layout.compactFrame.height,
-                       38 + IslandGeometryResolver.physicalNotchClickExtension)
+        XCTAssertEqual(layout.compactFrame.height, 38)
         XCTAssertEqual(layout.compactFrame.midX, screen.frame.midX)
         XCTAssertEqual(layout.compactFrame.maxY, screen.frame.maxY)
         XCTAssertEqual(layout.expandedFrame.maxY, screen.frame.maxY)
@@ -37,6 +36,74 @@ final class IslandGeometryResolverTests: XCTestCase {
                        IslandGeometryResolver.floatingCompactSize)
         XCTAssertEqual(layout.compactFrame.maxY, screen.visibleFrame.maxY - 8)
         XCTAssertEqual(layout.expandedFrame.maxY, layout.compactFrame.maxY)
+    }
+
+    func testClassicPhysicalNotchExtendsWindowAndPadsClicksAndHover() {
+        let screen = IslandGeometryResolver.ScreenGeometry(
+            frame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+            visibleFrame: CGRect(x: 0, y: 0, width: 1512, height: 944),
+            safeAreaTop: 38,
+            auxiliaryTopLeftArea: CGRect(x: 0, y: 944, width: 645, height: 38),
+            auxiliaryTopRightArea: CGRect(x: 867, y: 944, width: 645, height: 38)
+        )
+        let strict = IslandGeometryResolver.resolve(screen: screen)
+        let classic = IslandGeometryResolver.resolve(screen: screen, strictHitBox: false)
+        XCTAssertTrue(strict.strictHitBox)
+        XCTAssertFalse(classic.strictHitBox)
+        XCTAssertEqual(strict.compactFrame.height, 38)
+        XCTAssertEqual(classic.compactFrame.height, 48)
+        XCTAssertEqual(classic.compactFrame.maxY, strict.compactFrame.maxY)
+        XCTAssertEqual(classic.cameraHousingFrame, strict.cameraHousingFrame)
+        XCTAssertEqual(classic.compactHitFrame.minX, classic.compactFrame.minX - 6)
+        XCTAssertEqual(classic.compactHitFrame.maxX, classic.compactFrame.maxX + 6)
+        XCTAssertEqual(classic.compactHitFrame.minY, classic.compactFrame.minY - 4)
+        XCTAssertEqual(classic.compactHitFrame.maxY, screen.frame.maxY + 4)
+        let paddedCorner = CGPoint(x: classic.compactHitFrame.minX + 1, y: classic.compactHitFrame.minY + 1)
+        XCTAssertTrue(classic.containsCompactClickPoint(paddedCorner, floatingPresentation: .capsule))
+        XCTAssertTrue(classic.containsHoverActivationPoint(paddedCorner, floatingPresentation: .capsule))
+        XCTAssertFalse(strict.containsCompactClickPoint(paddedCorner, floatingPresentation: .capsule))
+        XCTAssertFalse(strict.containsHoverActivationPoint(paddedCorner, floatingPresentation: .capsule))
+    }
+
+    func testClassicFloatingHoverUsesPaddedEdgeCapsuleAndDot() {
+        let screen = geometry(x: 0, width: 1920, height: 1080)
+        let strict = IslandGeometryResolver.resolve(screen: screen)
+        let classic = IslandGeometryResolver.resolve(screen: screen, strictHitBox: false)
+        XCTAssertEqual(strict.floatingEdgeRevealFrame.minX, strict.compactFrame.minX)
+        XCTAssertEqual(strict.floatingEdgeRevealFrame.maxX, strict.compactFrame.maxX)
+        XCTAssertEqual(classic.floatingEdgeRevealFrame.minX, classic.compactFrame.minX - 24)
+        XCTAssertEqual(classic.floatingEdgeRevealFrame.maxX, classic.compactFrame.maxX + 24)
+        let edgePoint = CGPoint(x: classic.compactFrame.maxX + 23, y: screen.frame.maxY - 3)
+        XCTAssertTrue(classic.containsHoverActivationPoint(edgePoint, floatingPresentation: .capsule))
+        XCTAssertTrue(classic.containsHoverActivationPoint(edgePoint, floatingPresentation: .hidden))
+        XCTAssertFalse(strict.containsHoverActivationPoint(edgePoint, floatingPresentation: .hidden))
+        XCTAssertEqual(classic.floatingEdgeRevealFrame.minY, screen.frame.maxY - 4)
+
+        let capsulePoint = CGPoint(x: classic.compactFrame.minX - 3, y: classic.compactFrame.minY - 3)
+        XCTAssertTrue(classic.containsHoverActivationPoint(capsulePoint, floatingPresentation: .capsule))
+        XCTAssertFalse(classic.containsCompactClickPoint(capsulePoint, floatingPresentation: .capsule))
+        XCTAssertFalse(strict.containsHoverActivationPoint(capsulePoint, floatingPresentation: .capsule))
+
+        let dot = classic.floatingDotFrame
+        let dotPoint = CGPoint(x: dot.minX - 5, y: dot.midY)
+        XCTAssertTrue(classic.containsHoverActivationPoint(dotPoint, floatingPresentation: .dot))
+        XCTAssertFalse(strict.containsHoverActivationPoint(dotPoint, floatingPresentation: .dot))
+        XCTAssertFalse(classic.containsCompactClickPoint(dotPoint, floatingPresentation: .dot))
+        XCTAssertEqual(classic.floatingDotHitFrame(classicPadding: 4), dot.insetBy(dx: -4, dy: -4))
+        XCTAssertEqual(strict.floatingDotHitFrame(classicPadding: 4), dot)
+    }
+
+    func testClassicTopAttachedRevealStopsBeforeStatusItems() {
+        let screen = geometry(x: 0, width: 1920, height: 1080)
+        let rightLimit: CGFloat = 1_060
+        let layout = IslandGeometryResolver.resolve(
+            screen: screen, displayStyle: .notch, rightStatusItemMinX: rightLimit, strictHitBox: false
+        )
+        XCTAssertEqual(layout.floatingEdgeRevealFrame.maxX, rightLimit - 4)
+        XCTAssertEqual(layout.floatingEdgeRevealFrame.minX, layout.compactFrame.minX - 24)
+        XCTAssertFalse(layout.containsHoverActivationPoint(
+            CGPoint(x: rightLimit, y: screen.frame.maxY), floatingPresentation: .capsule
+        ))
     }
 
     func testFloatingIdleDotSitsOnThePillsTopCentreAndRevealsFromScreenEdge() {
@@ -123,8 +190,7 @@ final class IslandGeometryResolverTests: XCTestCase {
                        CGRect(x: -849, y: 950, width: 185, height: 32))
         XCTAssertEqual(layout.compactFrame.midX, layout.cameraHousingFrame.midX)
         XCTAssertEqual(layout.expandedFrame.midX, layout.cameraHousingFrame.midX)
-        XCTAssertEqual(layout.compactFrame.height,
-                       32 + IslandGeometryResolver.physicalNotchClickExtension)
+        XCTAssertEqual(layout.compactFrame.height, 32)
         XCTAssertEqual(layout.compactFrame.maxY, screen.frame.maxY)
     }
 
@@ -206,22 +272,11 @@ final class IslandGeometryResolverTests: XCTestCase {
 
     @MainActor
     func testDashboardWorkspaceAndHorizontalFocusMetrics() {
-        XCTAssertEqual(
-            IslandGeometryResolver.workspaceZoneHeight(hasFolders: true, hasShelf: true),
-            IslandGeometryResolver.workspaceZoneHeight
+        let workspaceHeight = IslandGeometryResolver.workspaceZoneHeight(
+            .init(folderCount: 0, shelfCount: 0), panelWidth: 580
         )
-        XCTAssertEqual(
-            IslandGeometryResolver.workspaceZoneHeight(hasFolders: true, hasShelf: false),
-            IslandGeometryResolver.workspaceZoneHeight
-        )
-        XCTAssertEqual(
-            IslandGeometryResolver.workspaceZoneHeight(hasFolders: false, hasShelf: true),
-            IslandGeometryResolver.workspaceZoneHeight
-        )
-        XCTAssertEqual(
-            IslandGeometryResolver.workspaceZoneHeight(hasFolders: false, hasShelf: false),
-            0
-        )
+        XCTAssertEqual(workspaceHeight, 112)
+        XCTAssertEqual(IslandGeometryResolver.workspaceZoneHeight(.init(), panelWidth: 580), 0)
         XCTAssertEqual(
             IslandGeometryResolver.timerZoneHeight(hasTimer: true),
             IslandGeometryResolver.timerStripHeight
@@ -240,17 +295,17 @@ final class IslandGeometryResolverTests: XCTestCase {
         // Content height adds horizontal Focus strip independently below the workspace.
         let withoutFocus = IslandGeometryResolver.preferredDashboardContentHeight(
             hasSystem: true, isSystemDetailsExpanded: false,
-            hasFolders: true, hasShelf: true, hasTimer: false
+            workspaceHeight: workspaceHeight, hasTimer: false
         )
         let withFocus = IslandGeometryResolver.preferredDashboardContentHeight(
             hasSystem: true, isSystemDetailsExpanded: false,
-            hasFolders: true, hasShelf: true, hasTimer: true
+            workspaceHeight: workspaceHeight, hasTimer: true
         )
         XCTAssertEqual(
             withoutFocus,
             IslandGeometryResolver.systemBarHeight
                 + IslandGeometryResolver.dashboardSectionSpacing
-                + IslandGeometryResolver.workspaceZoneHeight
+                + workspaceHeight
         )
         XCTAssertEqual(
             withFocus,
@@ -261,6 +316,85 @@ final class IslandGeometryResolverTests: XCTestCase {
 
         XCTAssertEqual(IslandSurfaceController.defaultHoverRevealDelay, .milliseconds(300))
         XCTAssertEqual(IslandSurfaceController.defaultHoverCollapseDelay, .milliseconds(200))
+    }
+
+    func testClassicWorkspaceUsesFixedHeightWheneverEitherModuleIsVisible() {
+        let emptyFolders = IslandGeometryResolver.WorkspaceContent(folderCount: 0)
+        let emptyShelf = IslandGeometryResolver.WorkspaceContent(shelfCount: 0)
+        let populated = IslandGeometryResolver.WorkspaceContent(folderCount: 9, shelfCount: 12)
+        for content in [emptyFolders, emptyShelf, populated] {
+            XCTAssertEqual(IslandGeometryResolver.workspaceZoneHeight(
+                content, panelWidth: 580, isAdaptive: false
+            ), 296)
+        }
+        XCTAssertEqual(IslandGeometryResolver.workspaceZoneHeight(.init(), panelWidth: 580, isAdaptive: false), 0)
+        XCTAssertEqual(IslandGeometryResolver.workspaceZoneHeight(emptyFolders, panelWidth: 580), 112)
+        XCTAssertGreaterThan(IslandGeometryResolver.workspaceZoneHeight(populated, panelWidth: 580), 112)
+    }
+
+    func testClassicTimerUsesFullCardHeightOnlyWhenVisible() {
+        XCTAssertEqual(IslandGeometryResolver.timerZoneHeight(hasTimer: true), 44)
+        XCTAssertEqual(IslandGeometryResolver.timerZoneHeight(hasTimer: true, isCompact: false), 120)
+        XCTAssertEqual(IslandGeometryResolver.timerZoneHeight(hasTimer: false, isCompact: false), 0)
+        let compact = IslandGeometryResolver.preferredDashboardContentHeight(
+            hasSystem: false, isSystemDetailsExpanded: false, workspaceHeight: 112, hasTimer: true
+        )
+        let classic = IslandGeometryResolver.preferredDashboardContentHeight(
+            hasSystem: false, isSystemDetailsExpanded: false, workspaceHeight: 112,
+            hasTimer: true, isTimerCompact: false
+        )
+        XCTAssertEqual(classic - compact, 76)
+    }
+
+    func testWorkspaceHeightFollowsFolderAndShelfRowsAndCapsOverflow() {
+        func height(folders: Int? = nil, shelf: Int? = nil) -> CGFloat {
+            IslandGeometryResolver.workspaceZoneHeight(.init(folderCount: folders, shelfCount: shelf),
+                                                       panelWidth: 580)
+        }
+        XCTAssertEqual(height(folders: 0), 112)
+        XCTAssertEqual(height(folders: 1), 114)
+        XCTAssertEqual(height(folders: 3), 114)
+        XCTAssertEqual(height(folders: 4), 170)
+        XCTAssertEqual(height(folders: 7), 226)
+        XCTAssertEqual(height(folders: 10), 282)
+        XCTAssertEqual(height(folders: 13), 296)
+
+        XCTAssertEqual(height(shelf: 0), 112)
+        XCTAssertEqual(height(shelf: 1), 196)
+        XCTAssertEqual(height(shelf: 5), 196)
+        XCTAssertEqual(height(shelf: 6), 296)
+        XCTAssertEqual(height(folders: 5, shelf: 0), 226)
+        XCTAssertEqual(height(folders: 0, shelf: 2), 196)
+        XCTAssertEqual(height(folders: 0, shelf: 3), 296)
+    }
+
+    func testWorkspaceHeightIncludesOnlyVisibleAccessoryRows() {
+        func height(_ content: IslandGeometryResolver.WorkspaceContent) -> CGFloat {
+            IslandGeometryResolver.workspaceZoneHeight(content, panelWidth: 580)
+        }
+        XCTAssertEqual(height(.init(folderCount: 0, showsFolderNotice: true,
+                                    showsFolderCopyStatus: true)), 188)
+        XCTAssertEqual(height(.init(shelfCount: 0, showsShelfSearch: true)), 138)
+        XCTAssertEqual(height(.init(shelfCount: 1, showsShelfQuickActions: true)), 242)
+        XCTAssertEqual(height(.init(shelfCount: 0, showsShelfActivity: true)), 198)
+        XCTAssertEqual(height(.init(shelfCount: 1, showsShelfSearch: true,
+                                    showsShelfActivity: true, showsShelfQuickActions: true)), 296)
+    }
+
+    func testAirDropAddsOneDashboardSectionOnlyDuringFileDrag() {
+        func height(workspace: CGFloat, timer: Bool, drag: Bool) -> CGFloat {
+            IslandGeometryResolver.preferredDashboardContentHeight(
+                hasSystem: false, isSystemDetailsExpanded: false,
+                workspaceHeight: workspace, hasTimer: timer, showsAirDropBar: drag
+            )
+        }
+        for workspace: CGFloat in [112, 114, 226, 296] {
+            XCTAssertEqual(height(workspace: workspace, timer: false, drag: false), workspace)
+            XCTAssertEqual(height(workspace: workspace, timer: false, drag: true), workspace + 64)
+            XCTAssertEqual(height(workspace: workspace, timer: true, drag: true), workspace + 120)
+        }
+        XCTAssertEqual(height(workspace: 0, timer: false, drag: false), 0)
+        XCTAssertEqual(height(workspace: 0, timer: false, drag: true), 52)
     }
 
     func testKeepExpandedFrameBridgesMenuBarStripAboveFloatingPanel() {
@@ -307,6 +441,70 @@ final class IslandGeometryResolverTests: XCTestCase {
         XCTAssertFalse(externalLayout.containsHoverActivationPoint(
             CGPoint(x: 100, y: 1080), floatingPresentation: .hidden
         ))
+    }
+
+    func testClosedCapsuleHoverAndClicksHaveNoSideOrBottomMargin() {
+        let physical = IslandGeometryResolver.ScreenGeometry(
+            frame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+            visibleFrame: CGRect(x: 0, y: 0, width: 1512, height: 944),
+            safeAreaTop: 38,
+            auxiliaryTopLeftArea: CGRect(x: 0, y: 944, width: 645, height: 38),
+            auxiliaryTopRightArea: CGRect(x: 867, y: 944, width: 645, height: 38)
+        )
+        let external = geometry(x: -1920, width: 1920, height: 1080)
+        let layouts = [
+            IslandGeometryResolver.resolve(screen: physical),
+            IslandGeometryResolver.resolve(screen: external, displayStyle: .notch),
+            IslandGeometryResolver.resolve(screen: external, displayStyle: .floating),
+        ]
+        for layout in layouts {
+            let frame = layout.compactFrame
+            let top = layout.screenFrame.maxY
+            for point in [
+                CGPoint(x: frame.minX - 1, y: frame.midY),
+                CGPoint(x: frame.maxX + 1, y: frame.midY),
+                CGPoint(x: frame.midX, y: frame.minY - 1),
+                CGPoint(x: frame.minX - 1, y: top),
+                CGPoint(x: frame.maxX + 1, y: top),
+            ] {
+                XCTAssertFalse(layout.containsHoverActivationPoint(point, floatingPresentation: .capsule))
+                XCTAssertFalse(layout.containsCompactClickPoint(point, floatingPresentation: .capsule))
+            }
+            for point in [
+                frame.center,
+                CGPoint(x: frame.minX + 1, y: frame.minY + 1),
+                CGPoint(x: frame.maxX - 1, y: frame.minY + 1),
+            ] {
+                XCTAssertTrue(layout.containsHoverActivationPoint(point, floatingPresentation: .capsule))
+                XCTAssertTrue(layout.containsCompactClickPoint(point, floatingPresentation: .capsule))
+            }
+            let bezel = CGPoint(x: frame.midX, y: top)
+            XCTAssertEqual(layout.containsHoverActivationPoint(bezel, floatingPresentation: .capsule),
+                           layout.attachedToScreenTop)
+            XCTAssertEqual(layout.containsCompactClickPoint(bezel, floatingPresentation: .capsule),
+                           layout.attachedToScreenTop)
+        }
+    }
+
+    func testDotAndHiddenRevealStayWithinTheirFrames() {
+        let screen = geometry(x: 0, width: 1920, height: 1080)
+        let layout = IslandGeometryResolver.resolve(screen: screen)
+        let dot = layout.floatingDotFrame
+        for point in [
+            CGPoint(x: dot.minX - 1, y: dot.midY),
+            CGPoint(x: dot.maxX + 1, y: dot.midY),
+            CGPoint(x: dot.midX, y: dot.minY - 1),
+        ] {
+            XCTAssertFalse(layout.containsHoverActivationPoint(point, floatingPresentation: .dot))
+            XCTAssertFalse(layout.containsCompactClickPoint(point, floatingPresentation: .dot))
+        }
+        for x in [layout.compactFrame.minX - 1, layout.compactFrame.maxX + 1] {
+            let point = CGPoint(x: x, y: screen.frame.maxY)
+            XCTAssertFalse(layout.containsHoverActivationPoint(point, floatingPresentation: .hidden))
+            XCTAssertFalse(layout.containsHoverActivationPoint(point, floatingPresentation: .dot))
+        }
+        XCTAssertTrue(layout.containsCompactClickPoint(dot.center, floatingPresentation: .dot))
+        XCTAssertFalse(layout.containsCompactClickPoint(dot.center, floatingPresentation: .hidden))
     }
 
     func testNotchDisplayStyleOnNonNotchScreenAttachesFlushToTopEdgeWithoutCameraClearance() {
@@ -362,7 +560,7 @@ final class IslandGeometryResolverTests: XCTestCase {
         XCTAssertEqual(timerLayout.compactFrame.width, 104)
         XCTAssertEqual(timerLayout.compactFrame.midX, 720, accuracy: 1)
         XCTAssertLessThanOrEqual(timerLayout.compactFrame.maxX, 789 - 8)
-        XCTAssertLessThanOrEqual(timerLayout.floatingEdgeRevealFrame.maxX, 789 - 4)
+        XCTAssertEqual(timerLayout.floatingEdgeRevealFrame.maxX, timerLayout.compactFrame.maxX)
         XCTAssertFalse(timerLayout.containsHoverActivationPoint(
             CGPoint(x: 795, y: 900),
             floatingPresentation: .capsule
@@ -377,7 +575,7 @@ final class IslandGeometryResolverTests: XCTestCase {
         XCTAssertEqual(standardLayout.compactFrame.width, 224)
         XCTAssertEqual(standardLayout.compactFrame.maxX, 781)
         XCTAssertEqual(standardLayout.compactFrame.minX, 557)
-        XCTAssertLessThanOrEqual(standardLayout.floatingEdgeRevealFrame.maxX, 785)
+        XCTAssertEqual(standardLayout.floatingEdgeRevealFrame.maxX, 781)
     }
 
     func testMenuBarStatusItemLocatorFiltersOverlaysAndWideSpacers() {

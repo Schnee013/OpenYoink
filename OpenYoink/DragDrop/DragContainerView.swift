@@ -59,6 +59,7 @@ final class DragContainerView: NSView {
     private let acceptsShelfDrops: @MainActor () -> Bool
     private let onDestinationEntered: (Int) -> Void
     private let onDestinationEnded: (Int, Bool) -> Void
+    private let onInternalFileDragEntered: () -> Void
     private let onExternalDragHoverChanged: (Bool, [NSPasteboard.PasteboardType]) -> Void
     private var isExternalDragHovering = false
     private var lastExternalDragTypes: [NSPasteboard.PasteboardType] = []
@@ -78,6 +79,7 @@ final class DragContainerView: NSView {
          acceptsShelfDrops: @escaping @MainActor () -> Bool = { true },
          onDestinationEntered: @escaping (Int) -> Void = { _ in },
          onDestinationEnded: @escaping (Int, Bool) -> Void = { _, _ in },
+         onInternalFileDragEntered: @escaping () -> Void = {},
          onExternalDragHoverChanged: @escaping (Bool, [NSPasteboard.PasteboardType]) -> Void = { _, _ in },
          contentViewController: NSViewController) {
         self.store = store
@@ -88,6 +90,7 @@ final class DragContainerView: NSView {
         self.acceptsShelfDrops = acceptsShelfDrops
         self.onDestinationEntered = onDestinationEntered
         self.onDestinationEnded = onDestinationEnded
+        self.onInternalFileDragEntered = onInternalFileDragEntered
         self.onExternalDragHoverChanged = onExternalDragHoverChanged
         self.contentViewController = contentViewController
         super.init(frame: .zero)
@@ -125,6 +128,8 @@ final class DragContainerView: NSView {
         onDestinationEntered(sender.draggingSequenceNumber)
         if sender.draggingSource == nil {
             setExternalDragHovering(true, pasteboardTypes: sender.draggingPasteboard.types ?? [])
+        } else if let source = sender.draggingSource as? DragSessionController, source.carriesShareableFiles {
+            onInternalFileDragEntered()
         }
         return evaluateDragHover(
             context: dropContext(sender),
@@ -164,6 +169,8 @@ final class DragContainerView: NSView {
         var accepted = false
         defer {
             setExternalDragHovering(false)
+            dropTargetState.reset()
+            dropOverride?.reset()
             onDestinationEnded(sender.draggingSequenceNumber, accepted)
         }
         let outcome = executeDrop(
@@ -173,7 +180,7 @@ final class DragContainerView: NSView {
         )
         accepted = outcome.accepted
         if outcome.accepted && outcome.handledByOverride {
-            (sender.draggingSource as? DragSessionController)?.acceptedByFolderCopy = true
+            (sender.draggingSource as? DragSessionController)?.acceptedByIslandOverride = true
         }
         return accepted
     }
@@ -206,16 +213,7 @@ final class DragContainerView: NSView {
     ) -> NSDragOperation {
         if let dropOverride, dropOverride.isActive() {
             if dropOverride.canHandle(context) {
-                if dropOverride.fallsThroughWhenUnhandled() {
-                    dropTargetState.reset()
-                } else {
-                    dropTargetState.isTargeted = true
-                    if isInitialEntry {
-                        dropTargetState.insertionIndex = nil
-                        dropTargetState.mode = .copy
-                    }
-                    dropTargetState.isReordering = false
-                }
+                dropTargetState.reset()
                 return .copy
             }
             dropOverride.reset()
@@ -320,10 +318,12 @@ final class DragContainerView: NSView {
     }
 
     private func dropContext(_ sender: NSDraggingInfo) -> DragContainerDropContext {
+        // AppKit supplies window coordinates from the bottom left. SwiftUI
+        // reports .global target frames from the hosting root's top left.
         .init(pasteboard: sender.draggingPasteboard,
               location: CGPoint(x: sender.draggingLocation.x, y: bounds.height - sender.draggingLocation.y),
               isInternal: sender.draggingSource != nil,
-              internalItems: (sender.draggingSource as? DragSessionController)?.itemsForFolderCopy)
+              internalItems: (sender.draggingSource as? DragSessionController)?.itemsForIslandDrop)
     }
 
     /// Internal reorder follows the dragged card center rather than the mouse

@@ -14,7 +14,7 @@ struct ShelfQuickActionBar: View {
         if presentationStyle == .island {
             actionRows
                 .padding(.horizontal, 6)
-                .frame(height: 34)
+                .frame(height: IslandGeometryResolver.shelfQuickActionsHeight)
                 .background {
                     Capsule()
                         .fill(Color.white.opacity(0.065))

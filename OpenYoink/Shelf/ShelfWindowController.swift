@@ -128,8 +128,16 @@ final class ShelfWindowController: NSObject {
         panel: islandPanel, settings: settings, modules: islandModules,
         shelfStore: store,
         transferStore: transferStore,
+        shelfInteraction: interaction,
+        shelfDropTarget: islandDropTargetState,
         quickLookCoordinator: quickLookCoordinator
     )
+
+    func beginIslandAirDropCollapseHandoff() { islandSurface.beginAirDropCollapseHandoff() }
+
+    func prepareIslandForAirDrop() { islandSurface.collapseForAirDrop() }
+
+    func handleIslandInternalFileDragEntered() { islandSurface.handlePanelInternalFileDragEntered() }
 
     private lazy var islandPanel: ShelfPanel = makePanel(
         presentationStyle: .island,
