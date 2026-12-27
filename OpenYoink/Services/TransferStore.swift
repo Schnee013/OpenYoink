@@ -154,12 +154,20 @@ final class TransferStore {
     /// "append to the end" mid-drag.
     private(set) var dragSessionsInFlight = 0
 
-    func noteDragSessionStarted() {
-        dragSessionsInFlight += 1
+    private(set) var fileDragSessionsInFlight = 0
+
+    var showsShelfActivityStrip: Bool {
+        dragSessionsInFlight == 0 && hasVisibleActivity
     }
 
-    func noteDragSessionEnded() {
+    func noteDragSessionStarted(carriesFiles: Bool = false) {
+        dragSessionsInFlight += 1
+        if carriesFiles { fileDragSessionsInFlight += 1 }
+    }
+
+    func noteDragSessionEnded(carriesFiles: Bool = false) {
         dragSessionsInFlight = max(0, dragSessionsInFlight - 1)
+        if carriesFiles { fileDragSessionsInFlight = max(0, fileDragSessionsInFlight - 1) }
     }
 
     /// Card-level status for the newest visible batch. Import failures have no

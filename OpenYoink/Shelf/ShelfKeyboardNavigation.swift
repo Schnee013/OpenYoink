@@ -54,6 +54,26 @@ final class ShelfInteractionState {
     /// controller uses this callback solely for compact-height recalculation.
     var onActionSelectionDidChange: (@MainActor () -> Void)?
 
+    var showsIslandSearch = false
+
+    func isIslandSearchVisible(in store: ShelfStore) -> Bool {
+        !store.items.isEmpty && (showsIslandSearch || !store.searchQuery.isEmpty)
+    }
+
+    func topLevelActionItems(in store: ShelfStore) -> [ShelfItem] {
+        ShelfActionSelectionResolver.explicitItems(
+            topLevelItems: store.items,
+            topLevelSelection: store.selection,
+            expandedStackID: nil,
+            childSelection: []
+        )
+    }
+
+    func showsTopLevelQuickActions(for items: [ShelfItem], isDropTargeted: Bool) -> Bool {
+        !isSelecting && expandedStackID == nil && !isDropTargeted
+            && ShelfActionCatalog.hasAnyAction(for: items)
+    }
+
     func visibleItems(in topLevelItems: [ShelfItem]) -> [ShelfItem] {
         guard let expandedStackID,
               let stack = topLevelItems.first(where: { $0.id == expandedStackID }),

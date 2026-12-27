@@ -811,6 +811,22 @@
         }
       }
     },
+    "Adaptive to Content": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adaptive to Content"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按内容自适应"
+          }
+        }
+      }
+    },
     "Add": {
       "localizations": {
         "en": {
@@ -1087,6 +1103,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "下午"
+          }
+        }
+      }
+    },
+    "AirDrop": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AirDrop"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AirDrop · 隔空投送"
+          }
+        }
+      }
+    },
+    "AirDrop could not send these files.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AirDrop could not send these files."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AirDrop 无法发送这些文件。"
+          }
+        }
+      }
+    },
+    "AirDrop is unavailable for these files.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AirDrop is unavailable for these files."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些文件无法通过 AirDrop 投送。"
           }
         }
       }
@@ -1901,6 +1965,38 @@
         }
       }
     },
+    "Classic Card": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Classic Card"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原版三行卡片"
+          }
+        }
+      }
+    },
+    "Classic Fixed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Classic Fixed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原版固定全高"
+          }
+        }
+      }
+    },
     "Clean Up Unused Files": {
       "extractionState": "manual",
       "localizations": {
@@ -2359,6 +2455,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "颜色主题"
+          }
+        }
+      }
+    },
+    "Compact Single-Row": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compact Single-Row"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "紧凑单行"
           }
         }
       }
@@ -3812,6 +3924,22 @@
         }
       }
     },
+    "Drop to choose AirDrop recipient": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop to choose AirDrop recipient"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松开即调起系统 AirDrop 选择投送设备"
+          }
+        }
+      }
+    },
     "Drop to pin file or folder": {
       "extractionState": "manual",
       "localizations": {
@@ -4593,6 +4721,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "专注"
+          }
+        }
+      }
+    },
+    "Focus bar layout": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Focus bar layout"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "专注计时布局"
           }
         }
       }
@@ -6639,6 +6783,22 @@
         }
       }
     },
+    "Note…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备注…"
+          }
+        }
+      }
+    },
     "No active transfers": {
       "extractionState": "manual",
       "localizations": {
@@ -7115,6 +7275,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "只能将文件夹添加到快速访问。"
+          }
+        }
+      }
+    },
+    "Only trigger when pointer touches the visible Island box": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only trigger when pointer touches the visible Island box"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅在鼠标碰到刘海可见黑框时触发"
           }
         }
       }
@@ -8046,6 +8222,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "请按快捷键…"
+          }
+        }
+      }
+    },
+    "Prevents accidental triggers near adjacent menu bar icons. Turn off to restore the classic padded trigger margin.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prevents accidental triggers near adjacent menu bar icons. Turn off to restore the classic padded trigger margin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "避免误触紧邻的菜单栏图标；关闭后恢复原版带外扩缓冲区的触发范围。"
           }
         }
       }
@@ -9460,6 +9652,22 @@
         }
       }
     },
+    "Send via AirDrop": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send via AirDrop"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过 AirDrop 投送"
+          }
+        }
+      }
+    },
     "Sensitivity": {
       "extractionState": "manual",
       "localizations": {
@@ -9710,6 +9918,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "快捷键"
+          }
+        }
+      }
+    },
+    "Show AirDrop drop zone and quick share button": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show AirDrop drop zone and quick share button"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖拽文件时显示 AirDrop 投送区与快捷按钮"
           }
         }
       }
@@ -12306,6 +12530,22 @@
         }
       }
     },
+    "Workspace height": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace height"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作区高度"
+          }
+        }
+      }
+    },
     "You can keep up to 30 favorites.": {
       "localizations": {
         "en": {
@@ -12383,6 +12623,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "刚刚"
+          }
+        }
+      }
+    },
+    "m": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "m"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分"
           }
         }
       }

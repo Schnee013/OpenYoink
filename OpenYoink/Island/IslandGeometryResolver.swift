@@ -66,6 +66,9 @@ enum IslandGeometryResolver {
         var cameraHousingFrame: CGRect
         var compactFrame: CGRect
         var expandedFrame: CGRect
+        var workspaceHeight: CGFloat = 0
+        var showsAirDropBar = false
+        var strictHitBox: Bool = true
         var activationFrame: CGRect
         /// The full screen, so the floating Island can reveal from its top edge.
         var screenFrame: CGRect = .zero
@@ -107,17 +110,16 @@ enum IslandGeometryResolver {
         /// The pointer pinned to the top edge reports `y == screenFrame.maxY`,
         /// which `CGRect.contains` excludes, so the zone reaches past it.
         var floatingEdgeRevealFrame: CGRect {
-            let rawMinX = compactFrame.minX - 24
-            let rawMaxX = compactFrame.maxX + 24
-            let clampedMaxX: CGFloat
-            if attachedToScreenTop, let rightLimit = rightStatusItemMinX {
-                clampedMaxX = max(compactFrame.maxX, min(rawMaxX, rightLimit - 4))
-            } else {
-                clampedMaxX = rawMaxX
+            let padding: CGFloat = strictHitBox ? 0 : 24
+            let minX = compactFrame.minX - padding
+            var maxX = compactFrame.maxX + padding
+            if let rightLimit = rightStatusItemMinX, strictHitBox || attachedToScreenTop {
+                let clearance = strictHitBox ? IslandGeometryResolver.topAttachedStatusItemClearance : 4
+                maxX = min(maxX, rightLimit - clearance)
             }
-            return CGRect(x: rawMinX,
+            return CGRect(x: minX,
                           y: screenFrame.maxY - 4,
-                          width: max(0, clampedMaxX - rawMinX),
+                          width: max(0, maxX - minX),
                           height: 8)
         }
 
@@ -130,34 +132,47 @@ enum IslandGeometryResolver {
                    height: max(screenFrame.maxY, compactFrame.maxY) - compactFrame.minY + 10)
         }
 
-        /// Hit zone for a physical notch, extending past `screenFrame.maxY`
-        /// because `CGRect.contains` excludes pointers pinned at `y == maxY`.
-        var physicalNotchHoverFrame: CGRect {
-            let topEdge = max(screenFrame.maxY, compactFrame.maxY) + 4
-            let minY = compactFrame.minY - 4
-            return CGRect(x: compactFrame.minX - 6,
-                          y: minY,
-                          width: compactFrame.width + 12,
-                          height: topEdge - minY)
+        /// The offscreen extension includes pointers pinned against the bezel.
+        var compactHitFrame: CGRect {
+            guard attachedToScreenTop, strictHitBox || hasPhysicalNotch else { return compactFrame }
+            let sidePadding: CGFloat = strictHitBox ? 0 : 6
+            let minY = compactFrame.minY - (strictHitBox ? 0 : 4)
+            let top = max(screenFrame.maxY, compactFrame.maxY) + (hasPhysicalNotch ? 4 : 2)
+            return CGRect(x: compactFrame.minX - sidePadding, y: minY,
+                          width: compactFrame.width + 2 * sidePadding, height: top - minY)
         }
 
-        /// Returns whether moving the pointer to `point` counts as touching the
-        /// collapsed Island so hover-reveal can expand straight into the full panel.
+        func floatingDotHitFrame(classicPadding: CGFloat) -> CGRect {
+            let padding = strictHitBox ? 0 : classicPadding
+            return floatingDotFrame.insetBy(dx: -padding, dy: -padding)
+        }
+
+        func containsCompactClickPoint(
+            _ point: CGPoint,
+            floatingPresentation: IslandFloatingPresentation
+        ) -> Bool {
+            if hasPhysicalNotch || floatingPresentation == .capsule {
+                return compactHitFrame.contains(point)
+            }
+            return floatingPresentation == .dot && floatingDotFrame.contains(point)
+        }
+
         func containsHoverActivationPoint(
             _ point: CGPoint,
             floatingPresentation: IslandFloatingPresentation
         ) -> Bool {
-            if hasPhysicalNotch {
-                return physicalNotchHoverFrame.contains(point)
+            if hasPhysicalNotch || strictHitBox {
+                if containsCompactClickPoint(point, floatingPresentation: floatingPresentation) {
+                    return true
+                }
+                return !hasPhysicalNotch && floatingPresentation != .capsule
+                    && floatingEdgeRevealFrame.contains(point)
             }
             if floatingEdgeRevealFrame.contains(point) { return true }
             switch floatingPresentation {
-            case .capsule:
-                return compactFrame.insetBy(dx: -4, dy: -4).contains(point)
-            case .dot:
-                return floatingDotFrame.insetBy(dx: -6, dy: -6).contains(point)
-            case .hidden:
-                return false
+            case .capsule: return compactFrame.insetBy(dx: -4, dy: -4).contains(point)
+            case .dot: return floatingDotHitFrame(classicPadding: 6).contains(point)
+            case .hidden: return false
             }
         }
 
@@ -176,6 +191,13 @@ enum IslandGeometryResolver {
                           height: maxY - minY)
         }
 
+        mutating func fitExpandedHeight(_ preferredHeight: CGFloat, visibleHeight: CGFloat) {
+            let cap = max(260, visibleHeight * IslandGeometryResolver.maximumExpandedHeightFraction)
+            let height = min(max(120, preferredHeight), cap)
+            expandedFrame = CGRect(x: expandedFrame.minX, y: expandedFrame.maxY - height,
+                                   width: expandedFrame.width, height: height).integral
+        }
+
         var cameraHousingWidth: CGFloat { cameraHousingFrame.width }
         var topInset: CGFloat { cameraHousingFrame.height }
     }
@@ -183,10 +205,7 @@ enum IslandGeometryResolver {
     /// Keep the visual wings and their hit targets narrow: these overlays share
     /// the menu-bar row with status items, which macOS does not move aside for us.
     static let compactWingWidth: CGFloat = 40
-    /// A physical camera housing cannot receive pointer events. Extending the
-    /// attached surface slightly below it creates one obvious click target while
-    /// keeping the top edge fused to the screen hardware.
-    static let physicalNotchClickExtension: CGFloat = 10
+    static let classicPhysicalNotchClickExtension: CGFloat = 10
     static let floatingCompactSize = CGSize(width: 224, height: 38)
     /// Slim top-attached pill width for active Focus/Break countdown
     /// (colored icon + countdown only) so it stays centered without colliding
@@ -201,23 +220,77 @@ enum IslandGeometryResolver {
     static let minimumExpandedWidth: CGFloat = 360
     static let expandedHorizontalInset: CGFloat = 14
     static let dashboardSectionSpacing: CGFloat = 12
-    static let islandShelfCardPadding: CGFloat = 14
+    static let workspaceCardPadding: CGFloat = 14
     static let expandedPreferredHeight: CGFloat = 360
     static let systemBarHeight: CGFloat = 40
     static let systemDetailsExtraHeight: CGFloat = 184
-    /// Main Quick Access / Shelf workspace height (fits 4 rows of Quick Access
-    /// tiles and 2 full rows of Shelf cards comfortably).
-    static let workspaceZoneHeight: CGFloat = 296
-    /// Full-width horizontal Focus strip rendered below the workspace.
-    static let timerStripHeight: CGFloat = 120
+    static let maximumWorkspaceZoneHeight: CGFloat = 296
+    static let workspaceCardSpacing: CGFloat = 12
+    static let workspaceHeaderHeight: CGFloat = 24
+    static let workspaceEmptyPromptHeight: CGFloat = 48
+    static let foldersTileHeight: CGFloat = 48
+    static let foldersGridSpacing: CGFloat = 8
+    static let foldersGridVerticalInset: CGFloat = 1
+    static let foldersNoticeHeight: CGFloat = 36
+    static let foldersCopyStatusHeight: CGFloat = 16
+    static let shelfSearchHeight: CGFloat = 26
+    static let shelfQuickActionsHeight: CGFloat = 34
+    static let shelfActivityHeight: CGFloat = ShelfLayoutEngine.activityStripHeight - workspaceCardSpacing
+    static let airDropBarHeight: CGFloat = 52
+    /// Full-width single-row horizontal Focus strip rendered below the workspace.
+    static let timerStripHeight: CGFloat = 44
+    static let classicTimerStripHeight: CGFloat = 120
     static let maximumExpandedHeightFraction: CGFloat = 0.86
 
-    static func workspaceZoneHeight(hasFolders: Bool, hasShelf: Bool) -> CGFloat {
-        (hasFolders || hasShelf) ? workspaceZoneHeight : 0
+    struct WorkspaceContent: Equatable {
+        var folderCount: Int? = nil
+        var shelfCount: Int? = nil
+        var showsFolderNotice = false
+        var showsFolderCopyStatus = false
+        var showsShelfSearch = false
+        var showsShelfActivity = false
+        var showsShelfQuickActions = false
     }
 
-    static func timerZoneHeight(hasTimer: Bool) -> CGFloat {
-        hasTimer ? timerStripHeight : 0
+    static func workspaceZoneHeight(
+        _ content: WorkspaceContent,
+        panelWidth: CGFloat,
+        isAdaptive: Bool = true
+    ) -> CGFloat {
+        guard isAdaptive else {
+            return content.folderCount != nil || content.shelfCount != nil ? maximumWorkspaceZoneHeight : 0
+        }
+        let base = workspaceCardPadding * 2 + workspaceHeaderHeight + workspaceCardSpacing
+        var foldersHeight: CGFloat = 0
+        var shelfHeight: CGFloat = 0
+        if let count = content.folderCount {
+            let columns = foldersUseWideGrid(hasShelf: content.shelfCount != nil) ? 3 : 2
+            foldersHeight = base + (count == 0 ? workspaceEmptyPromptHeight :
+                gridHeight(count: count, columns: columns, rowHeight: foldersTileHeight,
+                           spacing: foldersGridSpacing) + 2 * foldersGridVerticalInset)
+            if content.showsFolderNotice { foldersHeight += foldersNoticeHeight + workspaceCardSpacing }
+            if content.showsFolderCopyStatus { foldersHeight += foldersCopyStatusHeight + workspaceCardSpacing }
+        }
+        if let count = content.shelfCount {
+            let columns = shelfGridColumnCount(panelWidth: panelWidth, hasFolders: content.folderCount != nil)
+            shelfHeight = base + (count == 0 ? workspaceEmptyPromptHeight :
+                gridHeight(count: count, columns: columns, rowHeight: ShelfLayoutEngine.cardRowHeight,
+                           spacing: ShelfLayoutEngine.gridSpacing))
+            if content.showsShelfSearch { shelfHeight += shelfSearchHeight }
+            if content.showsShelfActivity { shelfHeight += shelfActivityHeight + workspaceCardSpacing }
+            if content.showsShelfQuickActions { shelfHeight += shelfQuickActionsHeight + workspaceCardSpacing }
+        }
+        return min(maximumWorkspaceZoneHeight, max(foldersHeight, shelfHeight))
+    }
+
+    private static func gridHeight(count: Int, columns: Int, rowHeight: CGFloat, spacing: CGFloat) -> CGFloat {
+        let rows = (count + columns - 1) / columns
+        return CGFloat(rows) * rowHeight + CGFloat(max(0, rows - 1)) * spacing
+    }
+
+    static func timerZoneHeight(hasTimer: Bool, isCompact: Bool = true) -> CGFloat {
+        guard hasTimer else { return 0 }
+        return isCompact ? timerStripHeight : classicTimerStripHeight
     }
 
     /// Quick Access uses a 2-column grid when sharing the horizontal workspace
@@ -230,10 +303,9 @@ enum IslandGeometryResolver {
     /// matches `ShelfView.itemGrid` in both side-by-side and full-width layouts.
     static func shelfGridColumnCount(panelWidth: CGFloat, hasFolders: Bool) -> Int {
         let contentWidth = max(0, panelWidth - expandedHorizontalInset * 2)
-        let cardWidth = hasFolders
-            ? ((contentWidth - dashboardSectionSpacing) * 0.5).rounded(.down)
-            : contentWidth
-        let gridWidth = max(0, cardWidth - islandShelfCardPadding * 2)
+        let sharedWidth = contentWidth - dashboardSectionSpacing
+        let cardWidth = hasFolders ? sharedWidth - (sharedWidth / 2).rounded(.down) : contentWidth
+        let gridWidth = max(0, cardWidth - workspaceCardPadding * 2)
         return ShelfLayoutEngine.gridColumnCount(for: gridWidth)
     }
 
@@ -242,9 +314,10 @@ enum IslandGeometryResolver {
     static func preferredDashboardContentHeight(
         hasSystem: Bool,
         isSystemDetailsExpanded: Bool,
-        hasFolders: Bool,
-        hasShelf: Bool,
-        hasTimer: Bool
+        workspaceHeight: CGFloat,
+        hasTimer: Bool,
+        isTimerCompact: Bool = true,
+        showsAirDropBar: Bool = false
     ) -> CGFloat {
         var sections: [CGFloat] = []
         if hasSystem {
@@ -254,11 +327,11 @@ enum IslandGeometryResolver {
             }
             sections.append(systemHeight)
         }
-        let workspaceHeight = workspaceZoneHeight(hasFolders: hasFolders, hasShelf: hasShelf)
         if workspaceHeight > 0 {
             sections.append(workspaceHeight)
         }
-        let timerHeight = timerZoneHeight(hasTimer: hasTimer)
+        if showsAirDropBar { sections.append(airDropBarHeight) }
+        let timerHeight = timerZoneHeight(hasTimer: hasTimer, isCompact: isTimerCompact)
         if timerHeight > 0 {
             sections.append(timerHeight)
         }
@@ -290,14 +363,16 @@ enum IslandGeometryResolver {
         at point: CGPoint,
         screens: [ScreenGeometry],
         preferredExpandedHeight: CGFloat = expandedPreferredHeight,
-        displayStyle: IslandDisplayStyle = .automatic
+        displayStyle: IslandDisplayStyle = .automatic,
+        strictHitBox: Bool = true
     ) -> Layout? {
         guard let screen = ScreenGeometryHitTest.match(at: point, in: screens, frame: \.frame)
                 ?? screens.first else { return nil }
         return resolve(
             screen: screen,
             preferredExpandedHeight: preferredExpandedHeight,
-            displayStyle: displayStyle
+            displayStyle: displayStyle,
+            strictHitBox: strictHitBox
         )
     }
 
@@ -306,7 +381,8 @@ enum IslandGeometryResolver {
         preferredExpandedHeight: CGFloat = expandedPreferredHeight,
         displayStyle: IslandDisplayStyle = .automatic,
         preferredTopAttachedCompactWidth: CGFloat? = nil,
-        rightStatusItemMinX: CGFloat? = nil
+        rightStatusItemMinX: CGFloat? = nil,
+        strictHitBox: Bool = true
     ) -> Layout {
         let left = screen.auxiliaryTopLeftArea
         let right = screen.auxiliaryTopRightArea
@@ -332,7 +408,7 @@ enum IslandGeometryResolver {
                              width: notchWidth,
                              height: notchHeight)
             let width = notchWidth + compactWingWidth * 2
-            let compactHeight = notchHeight + physicalNotchClickExtension
+            let compactHeight = notchHeight + (strictHitBox ? 0 : classicPhysicalNotchClickExtension)
             compact = CGRect(x: housing.midX - width / 2,
                              y: screen.frame.maxY - compactHeight,
                              width: width,
@@ -375,35 +451,32 @@ enum IslandGeometryResolver {
             horizontalAnchor = screen.visibleFrame.midX
         }
 
-        let availableWidth = max(240, screen.visibleFrame.width - 24)
-        let expandedWidth = min(maximumExpandedWidth,
-                                max(minimumExpandedWidth,
-                                    min(availableWidth, maximumExpandedWidth)))
-        let heightCap = max(260, screen.visibleFrame.height * maximumExpandedHeightFraction)
-        let expandedHeight = min(max(120, preferredExpandedHeight), heightCap)
+        let expandedWidth = min(maximumExpandedWidth, max(minimumExpandedWidth, screen.visibleFrame.width - 24))
         let expanded = CGRect(x: horizontalAnchor - expandedWidth / 2,
-                              y: topAnchor - expandedHeight,
-                              width: expandedWidth,
-                              height: expandedHeight)
+                              y: topAnchor, width: expandedWidth, height: 0)
         let activationHeight: CGFloat = 110
         let activationWidth = max(expandedWidth, 560)
         let activation = CGRect(x: horizontalAnchor - activationWidth / 2,
                                 y: screen.frame.maxY - activationHeight,
                                 width: activationWidth,
                                 height: activationHeight + 4)
-        return Layout(hasPhysicalNotch: hasNotch,
-                      attachedToScreenTop: attachedToScreenTop,
-                      cameraHousingFrame: housing,
-                      // NSPanel rounds half-point window origins to whole
-                      // points, even on Retina displays. Auxiliary notch
-                      // areas commonly end in .5; return integral enclosing
-                      // frames so layout comparisons use realizable windows.
-                      // Keep the hardware housing itself at its real position.
-                      compactFrame: compact.integral,
-                      expandedFrame: expanded.integral,
-                      activationFrame: activation.integral,
-                      screenFrame: screen.frame,
-                      rightStatusItemMinX: attachedToScreenTop && !hasNotch ? rightStatusItemMinX : nil)
+        let alignedCompact = compact.integral
+        var layout = Layout(
+            hasPhysicalNotch: hasNotch,
+            attachedToScreenTop: attachedToScreenTop,
+            cameraHousingFrame: housing,
+            // Align the horizontal edges to realizable window coordinates
+            // without extending the hit area vertically.
+            compactFrame: CGRect(x: alignedCompact.minX, y: compact.minY,
+                                 width: alignedCompact.width, height: compact.height),
+            expandedFrame: expanded,
+            activationFrame: activation.integral,
+            screenFrame: screen.frame,
+            rightStatusItemMinX: attachedToScreenTop && !hasNotch ? rightStatusItemMinX : nil
+        )
+        layout.strictHitBox = strictHitBox
+        layout.fitExpandedHeight(preferredExpandedHeight, visibleHeight: screen.visibleFrame.height)
+        return layout
     }
 }
 

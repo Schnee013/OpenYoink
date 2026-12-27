@@ -157,7 +157,7 @@ final class DragOutController {
         // Counted only once a session really starts: the source's
         // `draggingSession(_:endedAt:)` is the matching decrement, and the early
         // return above has no session to end.
-        deliveryCoordinator.noteDragSessionStarted()
+        deliveryCoordinator.noteDragSessionStarted(carriesFiles: source.carriesShareableFiles)
         sourceView.beginDraggingSession(with: draggingItems, event: event, source: source)
     }
 

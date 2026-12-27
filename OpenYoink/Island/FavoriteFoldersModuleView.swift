@@ -14,6 +14,7 @@ struct FavoriteFoldersModuleView: View {
     @Environment(FavoriteFoldersStore.self) private var store
     @Environment(FavoriteFolderDropCoordinator.self) private var copyCoordinator
     @Environment(DropTargetState.self) private var dropTargetState
+    @Environment(SettingsStore.self) private var settings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var addPanel: NSOpenPanel?
@@ -22,8 +23,8 @@ struct FavoriteFoldersModuleView: View {
     @State private var renameText = ""
 
     private var columns: [GridItem] {
-        let minimum: CGFloat = isCompact ? 112 : 120
-        let spacing: CGFloat = 8
+        let minimum: CGFloat = isCompact ? 0 : 120
+        let spacing = IslandGeometryResolver.foldersGridSpacing
         return Array(
             repeating: GridItem(.flexible(minimum: minimum), spacing: spacing),
             count: Self.columnCount(usesWideGrid: usesWideGrid)
@@ -31,7 +32,7 @@ struct FavoriteFoldersModuleView: View {
     }
 
     var body: some View {
-        VStack(spacing: isCompact ? 12 : 10) {
+        VStack(spacing: isCompact ? IslandGeometryResolver.workspaceCardSpacing : 10) {
             if isCompact {
                 compactHeader
             } else {
@@ -52,29 +53,26 @@ struct FavoriteFoldersModuleView: View {
                         .buttonStyle(.plain)
                         .font(.system(size: 10, weight: .semibold))
                 }
+                .frame(height: isCompact ? IslandGeometryResolver.foldersCopyStatusHeight : nil)
             } else if let message = copyCoordinator.message {
                 Text(message)
                     .font(isCompact ? .system(size: 9.5) : .caption)
                     .foregroundStyle(IslandVisualStyle.secondaryText)
                     .lineLimit(isCompact ? 1 : 2)
+                    .frame(height: isCompact ? IslandGeometryResolver.foldersCopyStatusHeight : nil)
             }
 
             if store.items.isEmpty {
                 if isCompact {
-                    VStack(spacing: 6) {
-                        Image(systemName: "folder.badge.plus")
-                            .font(.system(size: 20, weight: .regular))
-                            .foregroundStyle(.white.opacity(0.30))
-                        Text("No favorites")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.76))
-                        Text("Add files or folders you open often.")
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.white.opacity(0.42))
-                            .multilineTextAlignment(.center)
-                            .lineLimit(2)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    let isAdaptive = settings.islandAdaptiveWorkspaceHeightEnabled
+                    IslandWorkspacePrompt(
+                        title: "No favorites",
+                        message: "Add files or folders you open often.",
+                        systemImage: "folder.badge.plus",
+                        iconColor: .white.opacity(isAdaptive ? 0.36 : 0.30),
+                        style: isAdaptive ? .compactHorizontal : .classicVertical,
+                        classicTitleOpacity: 0.76
+                    )
                 } else {
                     IslandEmptyState(
                         title: "No favorites",
@@ -84,7 +82,7 @@ struct FavoriteFoldersModuleView: View {
                 }
             } else {
                 ScrollView {
-                    LazyVGrid(columns: columns, spacing: 8) {
+                    LazyVGrid(columns: columns, spacing: IslandGeometryResolver.foldersGridSpacing) {
                         ForEach(store.items) { item in
                             FavoriteFolderTile(
                                 item: item,
@@ -103,14 +101,14 @@ struct FavoriteFoldersModuleView: View {
                             .onDisappear { copyCoordinator.tileFrames.removeValue(forKey: item.id) }
                         }
                     }
-                    .padding(.vertical, 1)
+                    .padding(.vertical, IslandGeometryResolver.foldersGridVerticalInset)
                 }
                 .scrollIndicators(.automatic)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { copyCoordinator.viewport = $0 }
                 .onDisappear { copyCoordinator.viewport = .zero }
             }
         }
-        .padding(isCompact ? 14 : 2)
+        .padding(isCompact ? IslandGeometryResolver.workspaceCardPadding : 2)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background {
             if isCompact {
@@ -201,7 +199,7 @@ struct FavoriteFoldersModuleView: View {
             .accessibilityLabel(Text("Add files or folders"))
             .help(Text("Add files or folders"))
         }
-        .frame(height: 24)
+        .frame(height: IslandGeometryResolver.workspaceHeaderHeight)
     }
 
     private var fullHeader: some View {
@@ -277,7 +275,8 @@ struct FavoriteFoldersModuleView: View {
             .accessibilityLabel(Text("Dismiss"))
         }
         .padding(.horizontal, 9)
-        .padding(.vertical, 6)
+        .padding(.vertical, isCompact ? 0 : 6)
+        .frame(height: isCompact ? IslandGeometryResolver.foldersNoticeHeight : nil)
         .background {
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(Color.white.opacity(0.055))
@@ -351,8 +350,8 @@ private struct FavoriteFolderTile: View {
         }
         .padding(.horizontal, isCompact ? 9 : 10)
         .frame(maxWidth: .infinity,
-               minHeight: isCompact ? 48 : 56,
-               maxHeight: isCompact ? 48 : 56)
+               minHeight: isCompact ? IslandGeometryResolver.foldersTileHeight : 56,
+               maxHeight: isCompact ? IslandGeometryResolver.foldersTileHeight : 56)
         .background(tileBackground)
         .overlay(tileBorder)
         .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))

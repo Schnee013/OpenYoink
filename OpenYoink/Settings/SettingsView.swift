@@ -385,6 +385,14 @@ private struct TriggerSettingsTab: View {
                 Toggle("Expand Island on hover", isOn: $settings.islandHoverRevealEnabled)
                     .disabled(!settings.islandEnabled)
 
+                Toggle("Only trigger when pointer touches the visible Island box",
+                       isOn: $settings.islandStrictHitBoxEnabled)
+                    .disabled(!settings.islandEnabled)
+                    .accessibilityIdentifier("settings.islandStrictHitBox")
+                Text("Prevents accidental triggers near adjacent menu bar icons. Turn off to restore the classic padded trigger margin.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
                 Picker("Hover expand delay", selection: $settings.islandHoverRevealDelay) {
                     ForEach(
                         delayOptions(

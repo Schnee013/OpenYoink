@@ -36,6 +36,28 @@ final class SettingsStoreTests: XCTestCase {
 
     // MARK: - General settings persistence
 
+    func testIslandCustomizationDefaultsAndClassicPreferencesPersist() throws {
+        let (defaults, name) = try makeSuite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = SettingsStore(defaults: defaults)
+        let preferences: [ReferenceWritableKeyPath<SettingsStore, Bool>] = [
+            \.islandStrictHitBoxEnabled,
+            \.islandAdaptiveWorkspaceHeightEnabled,
+            \.islandAirDropEnabled,
+            \.islandCompactTimerEnabled,
+        ]
+        for preference in preferences {
+            XCTAssertTrue(store[keyPath: preference])
+            store[keyPath: preference] = false
+        }
+
+        let reloadedDefaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        let reloaded = SettingsStore(defaults: reloadedDefaults)
+        for preference in preferences {
+            XCTAssertFalse(reloaded[keyPath: preference])
+        }
+    }
+
     func testEdgeTabIconPreferencesPersistIndependentlyOfTabVisibility() throws {
         let (defaults, name) = try makeSuite()
         defer { defaults.removePersistentDomain(forName: name) }

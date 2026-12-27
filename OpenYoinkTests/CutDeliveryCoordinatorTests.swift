@@ -73,6 +73,21 @@ final class DeliveryCoordinatorTests: XCTestCase {
         XCTAssertEqual(context.transferStore.dragSessionsInFlight, 0)
     }
 
+    func testOnlyFileDragSessionsEnableTheAirDropBar() {
+        let context = makeContext()
+        defer { context.cleanup() }
+        context.coordinator.noteDragSessionStarted()
+        context.coordinator.noteDragSessionStarted(carriesFiles: true)
+        XCTAssertEqual(context.transferStore.dragSessionsInFlight, 2)
+        XCTAssertEqual(context.transferStore.fileDragSessionsInFlight, 1)
+
+        context.coordinator.noteDragSessionEnded(carriesFiles: true)
+        XCTAssertEqual(context.transferStore.dragSessionsInFlight, 1)
+        XCTAssertEqual(context.transferStore.fileDragSessionsInFlight, 0)
+        context.coordinator.noteDragSessionEnded()
+        XCTAssertEqual(context.transferStore.dragSessionsInFlight, 0)
+    }
+
     func testDeliveryAfterSuccessfulSession_finalizesItem() throws {
         var context = makeContext()
         defer { context.cleanup() }

@@ -17,8 +17,11 @@ extension ShelfWindowController {
         )
         // SwiftUI presentation preferences alone don't set AppKit controls'
         // appearance inside this custom, non-activating Island panel.
+        let airDrop = islandModules.airDropCoordinator
         if presentationStyle == .island {
             panel.appearance = NSAppearance(named: .darkAqua)
+            airDrop.willScheduleShare = { [weak self] in self?.beginIslandAirDropCollapseHandoff() }
+            airDrop.prepareToShare = { [weak self] in self?.prepareIslandForAirDrop() }
         }
         let focusPanel: @MainActor () -> Void = { [weak self, weak panel] in
             guard let panel else { return }
@@ -56,6 +59,7 @@ extension ShelfWindowController {
                 .environment(islandModules.exitIPLocationService)
                 .environment(islandModules.favoriteFoldersStore)
                 .environment(favoriteFolderDropCoordinator)
+                .environment(airDrop)
                 .environment(\.shelfFileServices,
                               ShelfFileServices(bookmarks: bookmarkService, tempFiles: tempFileService))
                 .environment(\.dragOutController, dragOutController)
@@ -86,26 +90,18 @@ extension ShelfWindowController {
                 })
         )
         let dropOverride: DragContainerDropOverride? = presentationStyle == .island
-            ? DragContainerDropOverride(
-                isActive: { [weak self] in
+            ? airDrop.makeDropOverride(
+                folders: favoriteFolderDropCoordinator,
+                isDashboardActive: { [weak self] in
                     guard let self else { return false }
                     return self.islandActivityCoordinator.surfaceState.isExpanded
                         && !self.islandActivityCoordinator.isShowingModuleLibrary
-                        && self.islandModules.islandModuleRegistry.isEnabled(.folders)
                 },
-                canHandle: { [weak self] context in
-                    guard let self else { return false }
-                    return self.favoriteFolderDropCoordinator.update(context)
+                showsAirDropBar: { [weak self] in
+                    self?.islandActivityCoordinator.currentLayout?.showsAirDropBar == true
                 },
-                perform: { [weak self] context in
-                    guard let self else { return false }
-                    return self.favoriteFolderDropCoordinator.perform(context)
-                },
-                reset: { [weak self] in self?.favoriteFolderDropCoordinator.resetTarget() },
-                fallsThroughWhenUnhandled: { [weak self] in
-                    guard let self else { return false }
-                    return self.islandModules.islandModuleRegistry.isEnabled(.shelf)
-                }
+                hasFolders: { [weak self] in self?.islandModules.islandModuleRegistry.isEnabled(.folders) == true },
+                hasShelf: { [weak self] in self?.islandModules.islandModuleRegistry.isEnabled(.shelf) == true }
             )
             : nil
         panel.contentView = DragContainerView(
@@ -128,6 +124,9 @@ extension ShelfWindowController {
                 } else {
                     self?.handleIslandPanelDestinationEnded(accepted: accepted)
                 }
+            },
+            onInternalFileDragEntered: { [weak self] in
+                if presentationStyle == .island { self?.handleIslandInternalFileDragEntered() }
             },
             onExternalDragHoverChanged: { [weak self] active, pasteboardTypes in
                 guard presentationStyle == .island else { return }

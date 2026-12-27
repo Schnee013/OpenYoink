@@ -10,6 +10,7 @@ final class IslandModules {
     let exitIPLocationService: ExitIPLocationService
     let favoriteFoldersStore: FavoriteFoldersStore
     let favoriteFolderDropCoordinator: FavoriteFolderDropCoordinator
+    let airDropCoordinator: IslandAirDropCoordinator
     let islandModuleContainer: IslandModuleContainer
     let timerModuleRuntime: CallbackIslandModuleRuntime
     let favoriteFoldersModuleRuntime: CallbackIslandModuleRuntime
@@ -51,6 +52,7 @@ final class IslandModules {
         self.exitIPLocationService = exitIPLocationService
         self.favoriteFoldersStore = favoriteFoldersStore
         self.favoriteFolderDropCoordinator = favoriteFolderDropCoordinator
+        self.airDropCoordinator = IslandAirDropCoordinator(bookmarks: bookmarkService)
         self.timerModuleRuntime = timerModuleRuntime
         self.favoriteFoldersModuleRuntime = favoriteFoldersModuleRuntime
         self.islandModuleContainer = IslandModuleContainer(

@@ -249,6 +249,10 @@ final class SettingsStore {
         didSet { save(islandHoverRevealEnabled, forKey: SettingsKeys.islandHoverRevealEnabled) }
     }
 
+    var islandStrictHitBoxEnabled: Bool {
+        didSet { save(islandStrictHitBoxEnabled, forKey: SettingsKeys.islandStrictHitBoxEnabled) }
+    }
+
     /// Dwell time (seconds) before hovering over the top edge / Island expands it.
     var islandHoverRevealDelay: Double {
         didSet {
@@ -345,6 +349,18 @@ final class SettingsStore {
     var islandTimerEnabled: Bool {
         get { islandModuleConfiguration.isEnabled(.timer) }
         set { setIslandModuleEnabled(newValue, id: .timer) }
+    }
+
+    var islandAdaptiveWorkspaceHeightEnabled: Bool {
+        didSet { save(islandAdaptiveWorkspaceHeightEnabled, forKey: SettingsKeys.islandAdaptiveWorkspaceHeightEnabled) }
+    }
+
+    var islandAirDropEnabled: Bool {
+        didSet { save(islandAirDropEnabled, forKey: SettingsKeys.islandAirDropEnabled) }
+    }
+
+    var islandCompactTimerEnabled: Bool {
+        didSet { save(islandCompactTimerEnabled, forKey: SettingsKeys.islandCompactTimerEnabled) }
     }
 
     /// Event-driven exit IP geolocation probe shown in System Status. Makes zero
@@ -613,6 +629,7 @@ final class SettingsStore {
         islandHoverRevealEnabled = defaults.bool(
             forKey: SettingsKeys.islandHoverRevealEnabled
         )
+        islandStrictHitBoxEnabled = defaults.bool(forKey: SettingsKeys.islandStrictHitBoxEnabled)
         islandHoverRevealDelay = Self.normalizedIslandHoverRevealDelay(
             defaults.double(forKey: SettingsKeys.islandHoverRevealDelay)
         )
@@ -623,6 +640,9 @@ final class SettingsStore {
             forKey: SettingsKeys.islandDragApproachEnabled
         )
         let resolvedIslandTimerEnabled = defaults.bool(forKey: SettingsKeys.islandTimerEnabled)
+        islandAdaptiveWorkspaceHeightEnabled = defaults.bool(forKey: SettingsKeys.islandAdaptiveWorkspaceHeightEnabled)
+        islandAirDropEnabled = defaults.bool(forKey: SettingsKeys.islandAirDropEnabled)
+        islandCompactTimerEnabled = defaults.bool(forKey: SettingsKeys.islandCompactTimerEnabled)
         systemExitIPProbeEnabled = defaults.bool(forKey: SettingsKeys.systemExitIPProbeEnabled)
         let rawDisplayStyle = defaults.string(forKey: SettingsKeys.islandDisplayStyle)
             .flatMap(IslandDisplayStyle.init(rawValue:))

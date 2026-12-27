@@ -130,6 +130,13 @@ struct GeneralSettingsTab: View {
                     .pickerStyle(.menu)
                     .accessibilityIdentifier("settings.islandFloatingIdleStyle")
 
+                    Picker("Workspace height", selection: $settings.islandAdaptiveWorkspaceHeightEnabled) {
+                        Text("Adaptive to Content").tag(true)
+                        Text("Classic Fixed").tag(false)
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("settings.islandAdaptiveWorkspaceHeight")
+
                     Picker("Display", selection: $settings.islandDisplayTarget) {
                         Text("Main Display")
                             .tag(SettingsStore.IslandDisplayTarget.main)
@@ -167,6 +174,17 @@ struct GeneralSettingsTab: View {
                             Text("The Island Shelf and Side Shelf use the same items. Turning this module off never deletes them.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                            Toggle("Show AirDrop drop zone and quick share button", isOn: $settings.islandAirDropEnabled)
+                                .disabled(!settings.isIslandModuleEnabled(.shelf) && !settings.isIslandModuleEnabled(.folders))
+                                .accessibilityIdentifier("settings.islandAirDrop")
+                        case .timer:
+                            Picker("Focus bar layout", selection: $settings.islandCompactTimerEnabled) {
+                                Text("Compact Single-Row").tag(true)
+                                Text("Classic Card").tag(false)
+                            }
+                            .pickerStyle(.menu)
+                            .disabled(!settings.isIslandModuleEnabled(.timer))
+                            .accessibilityIdentifier("settings.islandCompactTimer")
                         case .system:
                             Toggle("Show exit IP location in System Status",
                                    isOn: $settings.systemExitIPProbeEnabled)

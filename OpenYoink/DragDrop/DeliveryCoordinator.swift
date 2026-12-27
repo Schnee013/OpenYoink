@@ -175,12 +175,12 @@ final class DeliveryCoordinator {
     /// Brackets an AppKit dragging session so the shelf can hide its transfer
     /// strip mid-drag. Call `noteDragSessionStarted` only right before
     /// `beginDraggingSession`; the NSDraggingSource end callback balances it.
-    func noteDragSessionStarted() {
-        transferStore.noteDragSessionStarted()
+    func noteDragSessionStarted(carriesFiles: Bool = false) {
+        transferStore.noteDragSessionStarted(carriesFiles: carriesFiles)
     }
 
-    func noteDragSessionEnded() {
-        transferStore.noteDragSessionEnded()
+    func noteDragSessionEnded(carriesFiles: Bool = false) {
+        transferStore.noteDragSessionEnded(carriesFiles: carriesFiles)
     }
 
     /// Runtime file leases used by Storage settings. A direct drop can remove

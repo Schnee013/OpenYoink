@@ -136,6 +136,8 @@ struct ShelfView: View {
     @Environment(\.shelfRevealState) private var reveal
     /// runtime-only asynchronous batch status.
     @Environment(TransferStore.self) private var transferStore
+    @Environment(IslandAirDropCoordinator.self) private var airDrop
+    @Environment(IslandActivityCoordinator.self) private var islandCoordinator
     @Environment(ShelfInteractionState.self) private var interaction
     @Environment(\.accessibilityAnnouncementCenter) private var announcementCenter
     /// unavailable-item actions (external reconnect vs managed recovery).
@@ -147,7 +149,6 @@ struct ShelfView: View {
     @Environment(\.shelfFocusAction) private var shelfFocusAction
     @Environment(\.shelfUserRemovalAction) private var shelfUserRemovalAction
     @State private var showsManagementActions = false
-    @State private var showsIslandSearch = false
     @FocusState private var searchFocused: Bool
 
     /// Cards appearing and making room.
@@ -226,32 +227,28 @@ struct ShelfView: View {
     // MARK: - Content
 
     private var content: some View {
-        VStack(spacing: presentationStyle == .island ? 12 : 4) {
+        VStack(spacing: presentationStyle == .island ? IslandGeometryResolver.workspaceCardSpacing : 4) {
             if presentationStyle == .classic {
                 header
                 searchControls
             } else {
                 islandCompactToolbar
             }
-            // No transfer strip while a shelf drag is in flight: inserting it
-            // re-lays out the grid and clears card geometry mid-reorder, which
-            // makes the insertion line fall back to "append to the end".
-            if transferStore.hasVisibleActivity, transferStore.dragSessionsInFlight == 0 {
+            if transferStore.showsShelfActivityStrip {
                 ShelfActivityStrip(onPerformRecovery: performRecovery)
+                    .frame(height: presentationStyle == .island ? IslandGeometryResolver.shelfActivityHeight : nil)
                     .transition(reduceMotion
                         ? .opacity
                         : .opacity.combined(with: .move(edge: .top)))
             }
-            if store.items.isEmpty {
-                if presentationStyle == .island {
-                    islandEmptyDropZone
-                        .contentShape(Rectangle())
-                        .onTapGesture(perform: clearSelectionAndCollapse)
-                } else {
-                    ShelfEmptyState()
-                        .contentShape(Rectangle())
-                        .onTapGesture(perform: clearSelectionAndCollapse)
-                }
+            if presentationStyle == .island && store.visibleItems.isEmpty {
+                islandEmptyDropZone
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: clearSelectionAndCollapse)
+            } else if store.items.isEmpty {
+                ShelfEmptyState()
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: clearSelectionAndCollapse)
             } else if store.visibleItems.isEmpty {
                 Text("No Results").foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -267,7 +264,7 @@ struct ShelfView: View {
                         : .opacity.combined(with: .move(edge: .bottom)))
             }
         }
-        .padding(presentationStyle == .island ? IslandGeometryResolver.islandShelfCardPadding : 8)
+        .padding(presentationStyle == .island ? IslandGeometryResolver.workspaceCardPadding : 8)
         .background {
 
             if presentationStyle != .classic {
@@ -279,78 +276,66 @@ struct ShelfView: View {
     }
 
     private var islandCompactToolbar: some View {
+        VStack(spacing: 4) {
+            islandToolbarControls
+            if interaction.isIslandSearchVisible(in: store) {
+                islandSearchField
+            }
+        }
+        .font(.caption)
+        .buttonStyle(.plain)
+    }
+
+    private var islandToolbarControls: some View {
         @Bindable var store = store
         return HStack(spacing: 6) {
-            if !store.items.isEmpty && (showsIslandSearch || !store.searchQuery.isEmpty) {
-                HStack(spacing: 5) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                    TextField("Search Shelf", text: $store.searchQuery)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 11))
-                        .focused($searchFocused)
-                        .onKeyPress(.escape) {
-                            store.searchQuery = ""
-                            searchFocused = false
-                            showsIslandSearch = false
-                            return .handled
-                        }
-                    Button {
-                        store.searchQuery = ""
-                        searchFocused = false
-                        showsIslandSearch = false
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .buttonStyle(.plain)
-                    .help(Text("Clear Search"))
-                    .accessibilityLabel("Clear Search")
-                }
-                .padding(.horizontal, 8)
-                .frame(height: 22)
-                .background {
-                    Capsule(style: .continuous)
-                        .fill(Color.white.opacity(0.08))
-                        .overlay {
-                            Capsule(style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5)
-                        }
-                }
-            } else {
-                HStack(spacing: 5) {
-                    Image(systemName: "tray.full.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
-                    Text("Shelf")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.92))
+            HStack(spacing: 5) {
+                Image(systemName: "tray.full.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                Text("Shelf")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .lineLimit(1)
+                if !store.items.isEmpty {
+                    Text(countCaption)
+                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.48))
                         .lineLimit(1)
-                    if !store.items.isEmpty {
-                        Text(countCaption)
-                            .font(.system(size: 10, weight: .semibold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(.white.opacity(0.48))
-                            .lineLimit(1)
-                    }
                 }
-                Spacer(minLength: 4)
             }
+            Spacer(minLength: 4)
 
             if !store.items.isEmpty {
+                if settings.islandAirDropEnabled,
+                   store.items.flattened.contains(where: IslandAirDropCoordinator.isShareableItem) {
+                    Button {
+                        onInteract?()
+                        airDrop.send(items: airDropItems)
+                    } label: {
+                        Image(systemName: "airplayaudio")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.cyan)
+                            .frame(width: 24, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ShelfIconButtonStyle())
+                    .disabled(!airDropItems.contains(where: IslandAirDropCoordinator.isShareableItem))
+                    .help(Text("Send via AirDrop"))
+                    .accessibilityLabel(Text("Send via AirDrop"))
+                }
                 Button {
                     onInteract?()
-                    showsIslandSearch.toggle()
-                    if showsIslandSearch { searchFocused = true }
+                    interaction.showsIslandSearch.toggle()
+                    if interaction.showsIslandSearch { searchFocused = true }
                 } label: {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 11, weight: .medium))
                         .frame(width: 24, height: 22)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(ShelfIconButtonStyle(active: showsIslandSearch || !store.searchQuery.isEmpty))
+                .buttonStyle(ShelfIconButtonStyle(active: interaction.showsIslandSearch || !store.searchQuery.isEmpty))
                 .keyboardShortcut("f", modifiers: .command)
                 .help(Text("Search Shelf"))
                 .accessibilityLabel("Search Shelf")
@@ -381,30 +366,61 @@ struct ShelfView: View {
                 managementMenu
             }
         }
-        .frame(height: 24)
-        .font(.caption)
-        .buttonStyle(.plain)
+        .frame(height: IslandGeometryResolver.workspaceHeaderHeight)
+    }
+
+    private var islandSearchField: some View {
+        @Bindable var store = store
+        return HStack(spacing: 5) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.secondary)
+            TextField("Search Shelf", text: $store.searchQuery)
+                .textFieldStyle(.plain)
+                .font(.system(size: 11))
+                .focused($searchFocused)
+                .onKeyPress(.escape) {
+                    closeIslandSearch()
+                    return .handled
+                }
+            Button(action: closeIslandSearch) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+            }
+            .help(Text("Clear Search"))
+            .accessibilityLabel("Clear Search")
+        }
+        .padding(.horizontal, 8)
+        .frame(height: IslandGeometryResolver.shelfSearchHeight - 4)
+        .background {
+            Capsule(style: .continuous)
+                .fill(Color.white.opacity(0.08))
+                .overlay {
+                    Capsule(style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5)
+                }
+        }
+    }
+
+    private func closeIslandSearch() {
+        store.searchQuery = ""
+        searchFocused = false
+        interaction.showsIslandSearch = false
+    }
+
+    private var airDropItems: [ShelfItem] {
+        (store.selection.isEmpty ? store.visibleItems : topLevelActionItems).flattened
     }
 
     private var islandEmptyDropZone: some View {
-        VStack(spacing: 6) {
-            Image(systemName: "arrow.down.to.line.circle.fill")
-                .font(.system(size: 20, weight: .regular))
-                .foregroundStyle(dropTargetState.isTargeted
-                                 ? Color.accentColor
-                                 : Color.white.opacity(0.36))
-            Text("Drop files to stage")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.80))
-                .multilineTextAlignment(.center)
-            Text("Stored as references without copying originals")
-                .font(.system(size: 10.5))
-                .foregroundStyle(.white.opacity(0.42))
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-        }
-        .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        IslandWorkspacePrompt(
+            title: store.items.isEmpty ? "Drop files to stage" : "No Results",
+            message: store.items.isEmpty ? "Stored as references without copying originals" : nil,
+            systemImage: store.items.isEmpty ? "arrow.down.to.line.circle.fill" : "magnifyingglass",
+            iconColor: dropTargetState.isTargeted ? Color.accentColor : .white.opacity(0.36),
+            style: settings.islandAdaptiveWorkspaceHeightEnabled ? .compactHorizontal : .classicVertical
+        )
         .background {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(dropTargetState.isTargeted ? Color.accentColor.opacity(0.08) : Color.clear)
@@ -935,19 +951,16 @@ struct ShelfView: View {
     // MARK: - Selection
 
     private var topLevelActionItems: [ShelfItem] {
-        ShelfActionSelectionResolver.explicitItems(
-            topLevelItems: store.items,
-            topLevelSelection: store.selection,
-            expandedStackID: nil,
-            childSelection: []
-        )
+        interaction.topLevelActionItems(in: store)
     }
 
     private var shouldShowTopLevelQuickActions: Bool {
-        !interaction.isSelecting
-            && interaction.expandedStackID == nil
-            && !dropTargetState.isTargeted
-            && ShelfActionCatalog.hasAnyAction(for: topLevelActionItems)
+        // Keep the AirDrop destination stationary as the drag crosses the Shelf.
+        if presentationStyle == .island, islandCoordinator.currentLayout?.showsAirDropBar == true {
+            return false
+        }
+        return interaction.showsTopLevelQuickActions(for: topLevelActionItems,
+                                                    isDropTargeted: dropTargetState.isTargeted)
     }
 
     private func select(_ id: UUID, additive: Bool) {
