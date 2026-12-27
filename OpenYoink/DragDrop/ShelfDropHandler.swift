@@ -52,7 +52,20 @@ struct ShelfDropHandler {
             onAsyncItemReady: { store.add($0) }
         )
         guard result.handled else { return false }
-        store.add(contentsOf: result.items, at: insertionIndex)
+        let additions = result.items.filter { item in
+            guard let path = result.materializedSources[item.id],
+                  var denied = store.items.flattened.first(where: {
+                      !$0.isCut && $0.availability == .externalFileAccessDenied && $0.path == path
+                  }) else { return true }
+            // Keep the card's identity and stack position. If persistence fails,
+            // retain both the old reference and the newly imported copy.
+            denied.path = item.path
+            denied.bookmark = item.bookmark
+            denied.kind = item.kind
+            denied.availability = .available
+            return (try? store.updateRecursivelyAndPersistNow(denied)) != true
+        }
+        store.add(contentsOf: additions, at: insertionIndex)
         coordinator.noteSynchronousTutorialImport(from: pasteboard, items: result.items)
         return true
     }

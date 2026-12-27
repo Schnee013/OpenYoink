@@ -464,6 +464,7 @@ final class ShelfStore {
             if var children = items[index].children,
                replace(replacement, inside: &children) {
                 items[index].children = children
+                items[index].availability = ItemAvailabilityResolver.aggregateAvailability(of: children)
                 return true
             }
         }

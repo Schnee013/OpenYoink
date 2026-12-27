@@ -13,16 +13,20 @@ final class ItemRecoveryController {
     private let store: ShelfStore
     private let bookmarkService: BookmarkService
     private let notices: ShelfNoticeModel
+    private let tempFileService: TempFileService
+    var onPanelWillPresent: (@MainActor () -> Void)?
     private let openStorageRecovery: @MainActor () -> Void
     private var activePanel: NSOpenPanel?
 
     init(store: ShelfStore,
          bookmarkService: BookmarkService,
          notices: ShelfNoticeModel,
+         tempFileService: TempFileService = TempFileService(),
          openStorageRecovery: @escaping @MainActor () -> Void) {
         self.store = store
         self.bookmarkService = bookmarkService
         self.notices = notices
+        self.tempFileService = tempFileService
         self.openStorageRecovery = openStorageRecovery
     }
 
@@ -34,6 +38,16 @@ final class ItemRecoveryController {
                 item,
                 bookmarkService: bookmarkService
             )
+            let migrated = tempFileService.migrateReadableEphemeralItems(
+                in: result.item,
+                bookmarkService: bookmarkService
+            )
+            if migrated.didMaterialize {
+                if (try? store.updateRecursivelyAndPersistNow(migrated.item)) != true {
+                    store.update(migrated.item)
+                }
+                continue
+            }
             guard result.item != item else { continue }
             if result.requiresPersistence {
                 store.update(result.item)
@@ -49,7 +63,7 @@ final class ItemRecoveryController {
             return
         case .managedCopyMissing:
             openStorageRecovery()
-        case .externalFileOffline:
+        case .externalFileOffline, .externalFileAccessDenied:
             beginRelocation(for: item)
         }
     }
@@ -72,9 +86,16 @@ final class ItemRecoveryController {
     private func beginRelocation(for item: ShelfItem) {
         guard activePanel == nil, !item.isCut else { return }
         let panel = NSOpenPanel()
-        panel.title = String(localized: "Locate Original File")
-        panel.message = String(localized: "Choose the file or folder that this shelf item should reference.")
-        panel.prompt = String(localized: "Reconnect")
+        let needsAuthorization = item.availability == .externalFileAccessDenied
+        if needsAuthorization {
+            panel.title = String(localized: "Authorize File Access")
+            panel.message = String(localized: "Select the original file or folder to restore access.")
+            panel.prompt = String(localized: "Authorize")
+        } else {
+            panel.title = String(localized: "Locate Original File")
+            panel.message = String(localized: "Choose the file or folder that this shelf item should reference.")
+            panel.prompt = String(localized: "Reconnect")
+        }
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = false
         panel.canChooseDirectories = item.kind == .folder
@@ -83,10 +104,15 @@ final class ItemRecoveryController {
             panel.allowedContentTypes = [.image]
         }
         if let path = item.path {
-            panel.directoryURL = URL(fileURLWithPath: path).deletingLastPathComponent()
+            let url = URL(fileURLWithPath: path)
+            panel.directoryURL = url.deletingLastPathComponent()
+            if needsAuthorization {
+                panel.nameFieldStringValue = url.lastPathComponent
+            }
         }
 
         activePanel = panel
+        onPanelWillPresent?()
         NSApp.activate(ignoringOtherApps: true)
         panel.begin { [weak self] response in
             Task { @MainActor in
@@ -98,19 +124,35 @@ final class ItemRecoveryController {
         }
     }
 
-    private func finishRelocation(itemID: UUID, to url: URL) {
+    func finishRelocation(itemID: UUID, to url: URL) {
         guard let current = store.itemRecursively(withID: itemID),
-              current.availability == .externalFileOffline,
+              current.availability.canReconnect,
               !current.isCut else { return }
+        let started = url.startAccessingSecurityScopedResource()
+        defer {
+            if started { url.stopAccessingSecurityScopedResource() }
+        }
+        var managedCopy: URL?
+        var didPersist = false
+        defer {
+            if let managedCopy, !didPersist {
+                try? tempFileService.removeMaterializedFile(at: managedCopy)
+            }
+        }
         do {
-            let bookmark = try bookmarkService.createBookmark(for: url)
+            managedCopy = try tempFileService.materializeTransientSource(url, hasBookmark: true)
+            let destination = managedCopy ?? url
+            guard FileReadAccessProbe.isReadable(at: destination) else {
+                throw CocoaError(.fileReadNoPermission)
+            }
+            let bookmark = try bookmarkService.createBookmark(for: destination)
             guard let relocated = ItemRelocationPlanner.relocatedItem(
-                from: current,
-                to: url,
-                bookmark: bookmark
+                from: current, to: destination, bookmark: bookmark
             ) else { return }
-            guard try store.updateRecursivelyAndPersistNow(relocated) else { return }
-            notices.show(String(localized: "The shelf item was reconnected."))
+            didPersist = try store.updateRecursivelyAndPersistNow(relocated)
+            if didPersist {
+                notices.show(String(localized: "The shelf item was reconnected."))
+            }
         } catch {
             notices.show(String(localized: "The file could not be reconnected. The original shelf item was kept."))
         }

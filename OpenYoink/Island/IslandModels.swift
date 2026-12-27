@@ -146,6 +146,7 @@ final class IslandActivityCoordinator {
     /// close/open/close gestures return to the same surface state.
     private(set) var surfaceTransitionID: UInt64 = 0
     private(set) var isSurfaceTransitionPending = false
+    private(set) var animatesSurfaceTransition = true
     var currentLayout: IslandGeometryResolver.Layout?
     /// Floating (no-notch) Island only: pill, idle dot, or hidden. Visual
     /// state owned by the window controller, which also sizes the panel.
@@ -204,8 +205,11 @@ final class IslandActivityCoordinator {
     var onStateDidChange: (@MainActor () -> Void)?
     @ObservationIgnored var onSurfaceAnimationCompleted: (@MainActor () -> Void)?
 
-    func setSurfaceState(_ state: IslandSurfaceState) {
-        guard surfaceState != state else { return }
+    func setSurfaceState(_ state: IslandSurfaceState, animated: Bool = true) {
+        // A drop can end the drag in .compact before the immediate fold arrives.
+        // Supersede that in-flight animation even when its target is unchanged.
+        guard surfaceState != state || (!animated && isSurfaceTransitionPending && animatesSurfaceTransition) else { return }
+        animatesSurfaceTransition = animated
         let previousState = surfaceState
         onSurfaceStateWillChange?(previousState, state)
         surfaceState = state
@@ -254,9 +258,9 @@ final class IslandActivityCoordinator {
         }
     }
 
-    func collapse(suppressHoverUntilPointerExit: Bool = true) {
+    func collapse(suppressHoverUntilPointerExit: Bool = true, animated: Bool = true) {
         isHoverRevealSuppressed = suppressHoverUntilPointerExit
-        setSurfaceState(.compact)
+        setSurfaceState(.compact, animated: animated)
     }
 
     func setPinned(_ pinned: Bool) {

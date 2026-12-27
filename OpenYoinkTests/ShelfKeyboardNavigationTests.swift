@@ -42,6 +42,22 @@ final class ShelfKeyboardNavigationTests: XCTestCase {
         XCTAssertTrue(interaction.childSelection.isEmpty)
     }
 
+    func testAirDropBarKeepsQuickActionsDuringInternalDragOut() {
+        let interaction = ShelfInteractionState()
+        let items = [ShelfItem(kind: .text, displayName: "Note", text: "Body")]
+
+        XCTAssertTrue(interaction.showsTopLevelQuickActions(for: items, isDropTargeted: false))
+        XCTAssertFalse(interaction.showsTopLevelQuickActions(
+            for: items, isDropTargeted: false, showsAirDropBar: true
+        ))
+        XCTAssertTrue(interaction.showsTopLevelQuickActions(
+            for: items, isDropTargeted: false, showsAirDropBar: true, isDraggingOut: true
+        ))
+        XCTAssertTrue(interaction.showsTopLevelQuickActions(
+            for: items, isDropTargeted: true, showsAirDropBar: true, isDraggingOut: true
+        ))
+    }
+
     func testNormalizeDropsOnlyInvalidFocusAndChildSelection() {
         let child = ShelfItem(kind: .text, displayName: "a", text: "a")
         let stack = ShelfItem(kind: .stack, displayName: "Stack", children: [child])

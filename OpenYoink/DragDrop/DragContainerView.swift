@@ -1,12 +1,18 @@
 import AppKit
 
+enum DragOverrideEvaluation: Equatable {
+    case untargeted
+    case accepted
+    case rejected
+}
+
 /// Optional destination override for module-specific drops. When active it
 /// owns the complete drop decision, so a rejected file cannot silently fall
 /// through into the shared ShelfStore behind another module's UI.
 @MainActor
 struct DragContainerDropOverride {
     let isActive: @MainActor () -> Bool
-    let canHandle: @MainActor (DragContainerDropContext) -> Bool
+    let evaluate: @MainActor (DragContainerDropContext) -> DragOverrideEvaluation
     let perform: @MainActor (DragContainerDropContext) -> Bool
     var reset: @MainActor () -> Void = {}
     /// When true, drops outside the override's hit targets fall through to the
@@ -205,22 +211,29 @@ final class DragContainerView: NSView {
         executeDrop(context: context, reorderSource: nil, sender: nil).accepted
     }
 
+    private func overrideEvaluation(for context: DragContainerDropContext) -> DragOverrideEvaluation {
+        guard let dropOverride, dropOverride.isActive() else { return .untargeted }
+        let evaluation = dropOverride.evaluate(context)
+        guard evaluation == .untargeted else { return evaluation }
+        dropOverride.reset()
+        return dropOverride.fallsThroughWhenUnhandled() ? .untargeted : .rejected
+    }
+
     private func evaluateDragHover(
         context: DragContainerDropContext,
         isInitialEntry: Bool,
         reorderSource: DragSessionController?,
         sender: NSDraggingInfo?
     ) -> NSDragOperation {
-        if let dropOverride, dropOverride.isActive() {
-            if dropOverride.canHandle(context) {
-                dropTargetState.reset()
-                return .copy
-            }
-            dropOverride.reset()
-            guard dropOverride.fallsThroughWhenUnhandled() else {
-                dropTargetState.reset()
-                return []
-            }
+        switch overrideEvaluation(for: context) {
+        case .accepted:
+            dropTargetState.reset()
+            return .copy
+        case .rejected:
+            dropTargetState.reset()
+            return []
+        case .untargeted:
+            break
         }
         guard acceptsShelfDrops() else {
             dropTargetState.reset()
@@ -255,14 +268,15 @@ final class DragContainerView: NSView {
         reorderSource: DragSessionController?,
         sender: NSDraggingInfo?
     ) -> (accepted: Bool, handledByOverride: Bool) {
-        if let dropOverride, dropOverride.isActive() {
-            if dropOverride.canHandle(context) {
-                return (dropOverride.perform(context), true)
-            }
-            dropOverride.reset()
-            guard dropOverride.fallsThroughWhenUnhandled() else {
-                return (false, false)
-            }
+        switch overrideEvaluation(for: context) {
+        case .accepted:
+            dropTargetState.reset()
+            return (dropOverride?.perform(context) == true, true)
+        case .rejected:
+            dropTargetState.reset()
+            return (false, false)
+        case .untargeted:
+            break
         }
         guard acceptsShelfDrops() else {
             dropTargetState.reset()

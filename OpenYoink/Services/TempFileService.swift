@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import OSLog
 
@@ -56,6 +57,115 @@ final class TempFileService: Sendable {
         let itemDirectory = directoryURL.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try fileManager.createDirectory(at: itemDirectory, withIntermediateDirectories: false)
         return itemDirectory.appendingPathComponent(name)
+    }
+
+    /// Copies a transient file while its caller still holds the drag or panel
+    /// authorization. Copies raw file data only (`COPYFILE_DATA`) via open file
+    /// descriptors so container MACL/xattrs are neither required nor propagated.
+    func materializeTransientSource(
+        _ url: URL, hasBookmark: Bool, maximumBytes: Int = .max
+    ) throws -> URL? {
+        let resolved = url.resolvingSymlinksInPath()
+        guard !url.isContained(in: directoryURL, resolvingSymlinks: false),
+              !resolved.isContained(in: directoryURL),
+              !hasBookmark || EphemeralSourceClassifier.requiresDurableCopy(url, resolvedURL: resolved) else {
+            return nil
+        }
+
+        guard let source = Self.openRegularFile(url, maximumBytes: maximumBytes) else { return nil }
+        return try copyData(from: source, named: url.lastPathComponent)
+    }
+
+    /// Pin the inode before a drag owner can unlink its staging file. Never
+    /// block on a FIFO or read the contents on the drag callback thread.
+    static func openRegularFile(_ url: URL, maximumBytes: Int = .max) -> FileHandle? {
+        let fd = url.withUnsafeFileSystemRepresentation { path in
+            guard let path else { return Int32(-1) }
+            return Darwin.open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK)
+        }
+        guard fd >= 0 else { return nil }
+        var info = stat()
+        guard Darwin.fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
+              info.st_size >= 0, info.st_size <= Int64(clamping: maximumBytes) else {
+            Darwin.close(fd)
+            return nil
+        }
+        return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    }
+
+    func copyData(from source: FileHandle, named name: String) throws -> URL {
+        let destination = try uniquePreservingFilenameURL(suggestedName: name)
+        let dstFD = destination.withUnsafeFileSystemRepresentation { cPath -> Int32 in
+            guard let cPath else { return -1 }
+            return Darwin.open(cPath, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0o644)
+        }
+        guard dstFD >= 0 else {
+            let code = errno
+            try? removeMaterializedFile(at: destination)
+            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+        }
+        let copyRC = withExtendedLifetime(source) {
+            Darwin.fcopyfile(source.fileDescriptor, dstFD, nil, copyfile_flags_t(COPYFILE_DATA))
+        }
+        let copyErrno = errno
+        Darwin.close(dstFD)
+        guard copyRC == 0 else {
+            try? removeMaterializedFile(at: destination)
+            throw POSIXError(POSIXErrorCode(rawValue: copyErrno) ?? .EIO)
+        }
+        return destination
+    }
+
+    /// Migrates already-staged readable external file references that live inside
+    /// cross-app containers or ephemeral temp directories into managed storage so
+    /// external targets (`AirDrop.appex`, sandboxed receivers) can read them.
+    func migrateReadableEphemeralItems(
+        in item: ShelfItem,
+        bookmarkService: BookmarkService,
+        maximumBytes: Int = 512 * 1024 * 1024
+    ) -> (item: ShelfItem, didMaterialize: Bool) {
+        if var children = item.children {
+            var anyMaterialized = false
+            for idx in children.indices {
+                let sub = migrateReadableEphemeralItems(
+                    in: children[idx],
+                    bookmarkService: bookmarkService,
+                    maximumBytes: maximumBytes
+                )
+                if sub.didMaterialize {
+                    children[idx] = sub.item
+                    anyMaterialized = true
+                }
+            }
+            guard anyMaterialized else { return (item, false) }
+            var updated = item
+            updated.children = children
+            updated.availability = ItemAvailabilityResolver.aggregateAvailability(of: children)
+            return (updated, true)
+        }
+
+        guard !item.isCut,
+              item.availability == .available,
+              (item.kind == .file || item.kind == .image),
+              let url = item.fileURL else {
+            return (item, false)
+        }
+        let started = bookmarkService.startAccessing(url)
+        defer {
+            if started { bookmarkService.stopAccessing(url) }
+        }
+        guard let materialized = try? materializeTransientSource(
+            url, hasBookmark: true, maximumBytes: maximumBytes
+        ) else {
+            return (item, false)
+        }
+        var updated = item
+        updated.path = materialized.path
+        if let bookmark = try? bookmarkService.createBookmark(for: materialized) {
+            updated.bookmark = bookmark
+        }
+        updated.availability = .available
+        return (updated, true)
     }
 
     /// The staging directory shared by one batch of receivers. Its name matches

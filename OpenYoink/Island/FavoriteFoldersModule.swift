@@ -496,13 +496,16 @@ final class FavoriteFoldersStore {
     }
 
     func canImportFolders(from pasteboard: NSPasteboard) -> Bool {
+        if pasteboard.defersFileReadUntilDrop {
+            return PasteboardTypes.supports(.fileURL, types: pasteboard.types ?? [])
+        }
         let urls = pasteboard.fileURLs()
         return !urls.isEmpty && urls.allSatisfy { (try? validateItem($0)) != nil }
     }
 
     @discardableResult
     func importFolders(from pasteboard: NSPasteboard) -> Bool {
-        let urls = pasteboard.fileURLs()
+        let urls = pasteboard.droppedFileURLs()
         guard !urls.isEmpty else { return false }
         _ = addFolders(urls)
         return true

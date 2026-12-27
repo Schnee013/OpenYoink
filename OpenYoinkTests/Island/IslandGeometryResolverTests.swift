@@ -90,7 +90,49 @@ final class IslandGeometryResolverTests: XCTestCase {
         XCTAssertFalse(strict.containsHoverActivationPoint(dotPoint, floatingPresentation: .dot))
         XCTAssertFalse(classic.containsCompactClickPoint(dotPoint, floatingPresentation: .dot))
         XCTAssertEqual(classic.floatingDotHitFrame(classicPadding: 4), dot.insetBy(dx: -4, dy: -4))
-        XCTAssertEqual(strict.floatingDotHitFrame(classicPadding: 4), dot)
+        XCTAssertEqual(strict.floatingDotHitFrame(classicPadding: 4).size, CGSize(width: 12, height: 12))
+    }
+
+    func testStrictDotRejectsPointEighteenPointsFromItsCenter() {
+        let screen = geometry(x: 0, width: 1920, height: 1080)
+        let strict = IslandGeometryResolver.resolve(screen: screen)
+        let classic = IslandGeometryResolver.resolve(screen: screen, strictHitBox: false)
+        let center = strict.floatingDotFrame.center
+        let outsideDot = CGPoint(x: center.x + 18, y: center.y)
+        XCTAssertTrue(strict.containsCompactClickPoint(center, floatingPresentation: .dot))
+        XCTAssertTrue(strict.containsHoverActivationPoint(center, floatingPresentation: .dot))
+        XCTAssertFalse(strict.containsCompactClickPoint(outsideDot, floatingPresentation: .dot))
+        XCTAssertFalse(strict.containsHoverActivationPoint(outsideDot, floatingPresentation: .dot))
+        XCTAssertTrue(classic.containsCompactClickPoint(outsideDot, floatingPresentation: .dot))
+        XCTAssertTrue(classic.containsHoverActivationPoint(outsideDot, floatingPresentation: .dot))
+    }
+
+    func testShortScreenPreservesWorkspaceWithSystemDetailsClassicFocusAndAirDrop() {
+        let screen = geometry(x: 0, width: 1280, height: 500)
+        var layout = IslandGeometryResolver.resolve(screen: screen)
+        let workspaceHeight = IslandGeometryResolver.workspaceZoneHeight(
+            .init(shelfCount: 0), panelWidth: layout.expandedFrame.width
+        )
+
+        layout.fitDashboardHeight(
+            chromeHeight: 28, visibleHeight: 500, workspaceHeight: workspaceHeight,
+            hasSystem: true, isSystemDetailsExpanded: true, hasTimer: true,
+            isTimerCompact: false, showsAirDropBar: true
+        )
+
+        XCTAssertEqual(layout.expandedFrame.height, 430)
+        XCTAssertEqual(layout.workspaceHeight, 112)
+        XCTAssertGreaterThan(layout.systemDetailsHeight, 0)
+        XCTAssertLessThan(layout.systemDetailsHeight, IslandGeometryResolver.systemDetailsExtraHeight)
+
+        // Even below the fixed dashboard chrome budget, keep the source view mounted.
+        layout.fitDashboardHeight(
+            chromeHeight: 28, visibleHeight: 260, workspaceHeight: workspaceHeight,
+            hasSystem: true, isSystemDetailsExpanded: true, hasTimer: true,
+            isTimerCompact: false, showsAirDropBar: true
+        )
+        XCTAssertEqual(layout.workspaceHeight, 112)
+        XCTAssertEqual(layout.systemDetailsHeight, 0)
     }
 
     func testClassicTopAttachedRevealStopsBeforeStatusItems() {

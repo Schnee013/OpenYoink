@@ -274,6 +274,10 @@ struct ShelfItemCard: View {
             label += ", " + String(localized: item.kind == .stack
                 ? "Contains unavailable items"
                 : "Original file unavailable")
+        case .externalFileAccessDenied:
+            label += ", " + String(localized: item.kind == .stack
+                ? "Contains unavailable items"
+                : "Access expired")
         case .managedCopyMissing:
             label += ", " + String(localized: item.kind == .stack
                 ? "Contains unavailable items"
@@ -424,6 +428,7 @@ struct ShelfItemCard: View {
         switch item.availability {
         case .available: return String(localized: "Available")
         case .externalFileOffline: return String(localized: "Original missing")
+        case .externalFileAccessDenied: return String(localized: "Access expired")
         case .managedCopyMissing: return String(localized: "Managed copy missing")
         }
     }
@@ -433,6 +438,7 @@ struct ShelfItemCard: View {
         switch item.availability {
         case .available: return ""
         case .externalFileOffline: return String(localized: "Locate…")
+        case .externalFileAccessDenied: return String(localized: "Authorize…")
         case .managedCopyMissing: return String(localized: "Recovery…")
         }
     }
@@ -445,6 +451,8 @@ struct ShelfItemCard: View {
         case .available: return ""
         case .externalFileOffline:
             return String(localized: "Locate the original file to reconnect it.")
+        case .externalFileAccessDenied:
+            return String(localized: "Select the original file or folder to restore access.")
         case .managedCopyMissing:
             return String(localized: "Open Storage settings to review recovery data.")
         }
@@ -454,6 +462,7 @@ struct ShelfItemCard: View {
         switch item.availability {
         case .available: "checkmark.circle"
         case .externalFileOffline: "questionmark.folder"
+        case .externalFileAccessDenied: "lock.doc"
         case .managedCopyMissing: "externaldrive.badge.exclamationmark"
         }
     }

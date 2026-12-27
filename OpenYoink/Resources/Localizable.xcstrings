@@ -503,6 +503,22 @@
         }
       }
     },
+    "%lld unavailable or unreadable items were skipped.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld unavailable or unreadable items were skipped."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已跳过 %lld 个不可用或无读取权限的项目。"
+          }
+        }
+      }
+    },
     "(Default)": {
       "localizations": {
         "en": {
@@ -790,6 +806,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "关于"
+          }
+        }
+      }
+    },
+    "Access expired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Access expired"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取权限已失效"
           }
         }
       }
@@ -1398,6 +1430,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "每次询问"
+          }
+        }
+      }
+    },
+    "Authorize": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Authorize"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授权"
+          }
+        }
+      }
+    },
+    "Authorize File Access": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Authorize File Access"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授权文件读取权限"
+          }
+        }
+      }
+    },
+    "Authorize…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Authorize…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新授权…"
           }
         }
       }
@@ -7626,6 +7706,22 @@
         }
       }
     },
+    "OpenYoink no longer has permission to read these files. Click “Authorize…” on the item or drag it from the original app again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenYoink no longer has permission to read these files. Click “Authorize…” on the item or drag it from the original app again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取这些文件的系统权限已失效，请点击卡片上的“重新授权…”或从原应用重新拖入。"
+          }
+        }
+      }
+    },
     "OpenYoink practice file. Drag to the shelf.": {
       "localizations": {
         "en": {
@@ -9614,6 +9710,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "选中项目"
+          }
+        }
+      }
+    },
+    "Select the original file or folder to restore access.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select the original file or folder to restore access."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择原始文件或文件夹以恢复读取权限。"
           }
         }
       }

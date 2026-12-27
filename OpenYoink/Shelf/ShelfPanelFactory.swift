@@ -22,6 +22,8 @@ extension ShelfWindowController {
             panel.appearance = NSAppearance(named: .darkAqua)
             airDrop.willScheduleShare = { [weak self] in self?.beginIslandAirDropCollapseHandoff() }
             airDrop.prepareToShare = { [weak self] in self?.prepareIslandForAirDrop() }
+            airDrop.onReadAccessDenied = { [weak self] in self?.itemRecoveryController.refreshAll() }
+            airDrop.onPartialShare = { [weak self] message in self?.notices.show(message) }
         }
         let focusPanel: @MainActor () -> Void = { [weak self, weak panel] in
             guard let panel else { return }

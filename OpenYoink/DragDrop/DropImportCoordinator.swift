@@ -11,6 +11,9 @@ struct DropImportResult: Equatable, Sendable {
     /// `onAsyncItemReady` (file promises, image data).
     var pendingMaterializations: Int
 
+    /// Original paths only for this drop, so a re-drop can repair a denied card.
+    var materializedSources: [UUID: String] = [:]
+
     /// Whether anything was handled; the return value of `performDragOperation`.
     var handled: Bool { !items.isEmpty || pendingMaterializations > 0 }
 
@@ -209,10 +212,8 @@ final class DropImportCoordinator {
         // 2. File URLs (Finder files and folders, other apps' file representations).
         // Cut/move-to-Trash on drop is intentionally disabled: always reference originals.
         if PasteboardTypes.supports(.fileURL, types: types) {
-            let items = fileURLItems(from: pasteboard)
-            if !items.isEmpty {
-                return DropImportResult(items: items, pendingMaterializations: 0)
-            }
+            let files = fileURLItems(from: pasteboard)
+            if files.handled { return files }
         }
 
         // 3. Image data without a file URL: materialize a PNG.
@@ -468,52 +469,53 @@ final class DropImportCoordinator {
 
     // MARK: - fileURL
 
-    /// Maximum regular-file size copied into managed storage when macOS refuses
-    /// both read-write and read-only security-scoped bookmarks for a dropped file
-    /// (for example transient files from another sandboxed app container).
-    private static let unbookmarkableCopyLimitBytes: Int64 = 512 * 1024 * 1024
+    private static let unbookmarkableCopyLimitBytes = 512 * 1024 * 1024
 
-    private func fileURLItems(from pasteboard: NSPasteboard) -> [ShelfItem] {
-        pasteboard.fileURLs().map { url in
-            let item = Self.makeFileBackedItem(
-                for: url,
-                displayName: url.lastPathComponent,
-                bookmarkService: bookmarkService,
-                logger: logger
-            )
-            guard item.bookmark == nil else { return item }
-            return materializeUnbookmarkableFileIfReadable(url) ?? item
+    private func fileURLItems(from pasteboard: NSPasteboard) -> DropImportResult {
+        var result = DropImportResult.unhandled
+        for url in pasteboard.droppedFileURLs() {
+            let item = importFile(url)
+            if item.path != url.path {
+                result.materializedSources[item.id] = url.path
+            }
+            result.items.append(item)
         }
+        return result
     }
 
-    private func materializeUnbookmarkableFileIfReadable(_ url: URL) -> ShelfItem? {
-        guard !url.isContained(in: tempFileService.directoryURL) else { return nil }
+    private func importFile(_ url: URL) -> ShelfItem {
         let started = url.startAccessingSecurityScopedResource()
-        defer {
-            if started {
-                url.stopAccessingSecurityScopedResource()
+        defer { if started { url.stopAccessingSecurityScopedResource() } }
+        func item(at location: URL) -> ShelfItem {
+            Self.makeFileBackedItem(for: location, displayName: url.lastPathComponent,
+                                    bookmarkService: bookmarkService, logger: logger)
+        }
+
+        // Copy temporary sources while the original drag grant is still held.
+        do {
+            if let copy = try tempFileService.materializeTransientSource(
+                url, hasBookmark: true, maximumBytes: Self.unbookmarkableCopyLimitBytes
+            ) {
+                return item(at: copy)
+            }
+        } catch {
+            logger.warning("Transient file copy failed (code \((error as NSError).code))")
+        }
+
+        var reference = item(at: url)
+        if reference.bookmark == nil {
+            let retryStarted = url.startAccessingSecurityScopedResource()
+            defer { if retryStarted { url.stopAccessingSecurityScopedResource() } }
+            if let copy = try? tempFileService.materializeTransientSource(
+                url, hasBookmark: false, maximumBytes: Self.unbookmarkableCopyLimitBytes
+            ) {
+                return item(at: copy)
             }
         }
-        let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-        guard values?.isRegularFile == true,
-              FileManager.default.isReadableFile(atPath: url.path) else { return nil }
-        let fileSize = Int64(values?.fileSize ?? 0)
-        guard fileSize <= Self.unbookmarkableCopyLimitBytes else { return nil }
-        do {
-            let destination = try tempFileService.uniquePreservingFilenameURL(
-                suggestedName: url.lastPathComponent
-            )
-            try FileManager.default.copyItem(at: url, to: destination)
-            return Self.makeFileBackedItem(
-                for: destination,
-                displayName: url.lastPathComponent,
-                bookmarkService: bookmarkService,
-                logger: logger
-            )
-        } catch {
-            logger.warning("Failed fallback materialization for unbookmarkable file \(url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
-            return nil
+        if FileReadAccessProbe.check(url) == .accessDenied {
+            reference.availability = .externalFileAccessDenied
         }
+        return reference
     }
 
     private func scheduleCutMovedItems(
@@ -717,7 +719,7 @@ final class DropImportCoordinator {
         do {
             bookmark = try bookmarkService.createBookmark(for: url)
         } catch {
-            logger.error("Failed to create bookmark for \(url.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            logger.error("Failed to create bookmark (code \((error as NSError).code))")
             bookmark = nil
         }
         return ShelfItem(kind: kind, path: url.path, bookmark: bookmark, displayName: displayName)

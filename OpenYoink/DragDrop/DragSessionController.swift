@@ -139,14 +139,17 @@ final class DragSessionController: NSObject, NSDraggingSource {
     /// launch's orphan cleanup would delete data that is still in transit.
     private var nonCutTopLevelIDs: Set<UUID> {
         contents.topLevelIDs.filter { id in
-            !policyExcludedItemIDs.contains(id)
-                && contents.items.first(where: { $0.id == id })?.isCut != true
+            guard !policyExcludedItemIDs.contains(id),
+                  let item = contents.items.first(where: { $0.id == id }) else {
+                return false
+            }
+            return !item.isCut && item.availability == .available
         }
     }
 
     private var nonCutFlattenedItems: [ShelfItem] {
         contents.items.flattened.filter {
-            !$0.isCut && !policyExcludedItemIDs.contains($0.id)
+            !$0.isCut && $0.availability == .available && !policyExcludedItemIDs.contains($0.id)
         }
     }
 

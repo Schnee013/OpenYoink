@@ -69,8 +69,14 @@ final class ShelfInteractionState {
         )
     }
 
-    func showsTopLevelQuickActions(for items: [ShelfItem], isDropTargeted: Bool) -> Bool {
-        !isSelecting && expandedStackID == nil && !isDropTargeted
+    func showsTopLevelQuickActions(
+        for items: [ShelfItem],
+        isDropTargeted: Bool,
+        showsAirDropBar: Bool = false,
+        isDraggingOut: Bool = false
+    ) -> Bool {
+        !isSelecting && expandedStackID == nil
+            && (isDraggingOut || (!isDropTargeted && !showsAirDropBar))
             && ShelfActionCatalog.hasAnyAction(for: items)
     }
 

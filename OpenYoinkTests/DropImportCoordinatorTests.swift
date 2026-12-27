@@ -70,10 +70,15 @@ final class DropImportCoordinatorTests: XCTestCase {
 
     // MARK: - fileURL
 
-    func testImport_fileURL_producesFileItemWithBookmark() throws {
+    func testImport_ordinaryFileURLStaysZeroCopy() throws {
         var context = makeContext()
         defer { context.cleanup() }
-        let fileURL = try makeTempFile(in: &context, named: "notes.txt")
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let directory = home.appendingPathComponent("OpenYoinkTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        context.temporaryURLs.append(directory)
+        let fileURL = directory.appendingPathComponent("notes.txt")
+        try Data("sample content".utf8).write(to: fileURL)
         let pasteboard = makePasteboard()
         pasteboard.writeObjects([fileURL as NSURL])
 
@@ -85,7 +90,72 @@ final class DropImportCoordinatorTests: XCTestCase {
         XCTAssertEqual(item.path, fileURL.path)
         XCTAssertEqual(item.displayName, fileURL.lastPathComponent)
         XCTAssertNotNil(item.bookmark)
-        XCTAssertNil(item.sourceApp) // cross-app drags have no source app
+        XCTAssertNil(item.sourceApp)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: context.tempFileService.directoryURL.path))
+    }
+
+    func testImport_ordinaryPathSymlinkToStagingMaterializesFileContents() throws {
+        var context = makeContext()
+        defer { context.cleanup() }
+        let file = try makeTempFile(in: &context)
+        let link = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("OpenYoinkTests-\(UUID().uuidString).txt")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+        context.temporaryURLs.append(link)
+        let pasteboard = makePasteboard()
+        pasteboard.writeObjects([link as NSURL])
+
+        let result = context.coordinator.importItems(from: pasteboard, onAsyncItemReady: ignoringAsyncItems())
+
+        let item = try XCTUnwrap(result.items.only)
+        let managed = try XCTUnwrap(item.fileURL)
+        XCTAssertTrue(managed.isContained(in: context.tempFileService.directoryURL))
+        XCTAssertEqual(managed.lastPathComponent, link.lastPathComponent)
+        try FileManager.default.removeItem(at: file)
+        XCTAssertEqual(try String(contentsOf: managed, encoding: .utf8), "sample content")
+    }
+
+    func testImport_StagedFileWithPlainBookmarkBecomesManagedCopy() throws {
+        var context = makeContext()
+        defer { context.cleanup() }
+        let file = try makeTempFile(in: &context)
+        XCTAssertFalse(try context.bookmarkService.createBookmark(for: file).isEmpty)
+        let pasteboard = makePasteboard()
+        pasteboard.writeObjects([file as NSURL])
+
+        let result = context.coordinator.importItems(from: pasteboard, onAsyncItemReady: ignoringAsyncItems())
+
+        XCTAssertEqual(result.pendingMaterializations, 0)
+        let item = try XCTUnwrap(result.items.only)
+        let managed = try XCTUnwrap(item.fileURL)
+        XCTAssertTrue(managed.isContained(in: context.tempFileService.directoryURL))
+        XCTAssertEqual(item.displayName, file.lastPathComponent)
+        XCTAssertEqual(managed.lastPathComponent, file.lastPathComponent)
+        let bookmark = try XCTUnwrap(item.bookmark)
+        XCTAssertEqual(try context.bookmarkService.resolve(bookmark).url.resolvingSymlinksInPath().path,
+                       managed.resolvingSymlinksInPath().path)
+        try FileManager.default.removeItem(at: file)
+        XCTAssertTrue(FileReadAccessProbe.isReadable(at: managed))
+        XCTAssertEqual(try String(contentsOf: managed, encoding: .utf8), "sample content")
+
+        pasteboard.clearContents()
+        pasteboard.writeObjects([managed as NSURL])
+        let reimport = context.coordinator.importItems(from: pasteboard, onAsyncItemReady: ignoringAsyncItems())
+        XCTAssertEqual(reimport.items.only?.path, managed.path)
+    }
+
+    func testEphemeralSourceClassifierMatchesDirectoryBoundaries() {
+        let library = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library")
+        for root in ["Containers", "Group Containers", "Daemon Containers", "Application Scripts", "Mail", "Messages"] {
+            let ephemeral = library.appendingPathComponent(root + "/App/example.txt")
+            let ordinary = library.appendingPathComponent(root + " Backup/App/example.txt")
+            XCTAssertTrue(EphemeralSourceClassifier.requiresDurableCopy(ephemeral, resolvedURL: ephemeral))
+            XCTAssertFalse(EphemeralSourceClassifier.requiresDurableCopy(ordinary, resolvedURL: ordinary))
+        }
+        for root in ["/var/folders", "/private/var/folders", "/tmp", "/private/tmp"] {
+            let url = URL(fileURLWithPath: root + "/example.txt")
+            XCTAssertTrue(EphemeralSourceClassifier.requiresDurableCopy(url, resolvedURL: url))
+        }
     }
 
     func testImport_directoryURL_producesFolderItem_notExpanded() throws {
@@ -152,7 +222,8 @@ final class DropImportCoordinatorTests: XCTestCase {
                                                           items: result.items)
 
         XCTAssertEqual(callback?.0, token)
-        XCTAssertEqual(callback?.1.only?.path, fileURL.path)
+        XCTAssertEqual(callback?.1, result.items)
+        XCTAssertEqual(callback?.1.only?.displayName, fileURL.lastPathComponent)
 
         context.coordinator.isActiveTutorialToken = { _ in false }
         XCTAssertFalse(context.coordinator.acceptsInternalTutorialDrag(pasteboard))

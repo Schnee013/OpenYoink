@@ -39,35 +39,30 @@ final class FavoriteFolderDropCoordinator {
         self.bookmarks = bookmarks
         copier = FavoriteFolderCopyService(bookmarks: bookmarks)
     }
-    func update(_ context: DragContainerDropContext) -> Bool {
+    func evaluate(_ context: DragContainerDropContext) -> DragOverrideEvaluation {
         target = nil
-        guard !isCopying else { return false }
-        let hit = FavoriteFolderDropLocator.target(at: context.location, tiles: tileFrames,
-                                                  viewport: viewport, addFrame: addFrame)
-        switch hit {
-        case .folder(let id):
-            if !folders.isUnavailable(id), folders.isCopyDestination(id), Self.hasFiles(context) {
-                target = hit
-                return true
-            }
-            // Non-directory favorites (pinned files / .app packages) and unavailable
-            // tiles are not copy targets; treat external drops inside the card as pin.
-            if !addFrame.isEmpty, addFrame.contains(context.location),
-               !context.isInternal, folders.canImportFolders(from: context.pasteboard) {
-                target = .addFavorite
-                return true
-            }
-            return false
-        case .addFavorite:
-            guard !context.isInternal, folders.canImportFolders(from: context.pasteboard) else { return false }
-            target = .addFavorite
-            return true
-        case nil:
-            return false
+        guard let hit = FavoriteFolderDropLocator.target(
+            at: context.location, tiles: tileFrames, viewport: viewport, addFrame: addFrame
+        ) else { return .untargeted }
+        guard !isCopying else { return .rejected }
+
+        if case .folder(let id) = hit,
+           !folders.isUnavailable(id), folders.isCopyDestination(id), Self.hasFiles(context) {
+            target = hit
+            return .accepted
         }
+        // A drop on a pinned file or unavailable tile can still pin a favorite
+        // if the tile is inside the add zone.
+        if addFrame.contains(context.location),
+           !context.isInternal, folders.canImportFolders(from: context.pasteboard) {
+            target = .addFavorite
+            return .accepted
+        }
+        return .rejected
     }
+
     func perform(_ context: DragContainerDropContext) -> Bool {
-        guard update(context), let target else { return false }
+        guard evaluate(context) == .accepted, let target else { return false }
         defer { resetTarget() }
         if target == .addFavorite { return folders.importFolders(from: context.pasteboard) }
         guard case .folder(let id) = target, let destination = folders.copyDestinationBookmark(for: id) else { return false }
@@ -104,7 +99,7 @@ final class FavoriteFolderDropCoordinator {
             return leaves.compactMap(\.bookmark)
         }
         if context.isInternal { return [] }
-        let urls = context.pasteboard.fileURLs()
+        let urls = context.pasteboard.droppedFileURLs()
         let data = urls.compactMap { try? bookmarks.createBookmark(for: $0) }
         return data.count == urls.count ? data : []
     }
@@ -115,7 +110,11 @@ final class FavoriteFolderDropCoordinator {
                 [.file, .folder, .image].contains($0.kind) && $0.availability == .available && $0.bookmark != nil
             }
         }
-        return !context.isInternal && !context.pasteboard.fileURLs().isEmpty
+        guard !context.isInternal else { return false }
+        if context.pasteboard.defersFileReadUntilDrop {
+            return PasteboardTypes.supports(.fileURL, types: context.pasteboard.types ?? [])
+        }
+        return !context.pasteboard.fileURLs().isEmpty
     }
     private func updateProgress(_ done: Int, total: Int) { completed = done; self.total = total }
     private func resolveConflict(_ name: String) async -> FolderCopyConflictDecision {

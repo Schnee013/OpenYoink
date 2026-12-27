@@ -9,55 +9,38 @@ struct ShelfQuickActionBar: View {
     @Environment(\.shelfPresentationStyle) private var presentationStyle
     let items: [ShelfItem]
 
-    @ViewBuilder
     var body: some View {
-        if presentationStyle == .island {
-            actionRows
-                .padding(.horizontal, 6)
-                .frame(height: IslandGeometryResolver.shelfQuickActionsHeight)
-                .background {
-                    Capsule()
-                        .fill(Color.white.opacity(0.065))
-                        .overlay {
-                            Capsule()
-                                .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
-                        }
+        let shape = RoundedRectangle(cornerRadius: ActionBarMetrics.radius, style: .continuous)
+        actionRows
+            .padding(ActionBarMetrics.inset)
+            .background {
+                if presentationStyle == .island {
+                    shape.fill(Color.white.opacity(0.065))
+                } else {
+                    shape.fill(.regularMaterial)
                 }
-                .fixedSize(horizontal: true, vertical: false)
-                .frame(maxWidth: .infinity)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("shelf.quickActions")
-        } else {
-            actionRows
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 6)
-                .frame(height: 36)
-                .background {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(.regularMaterial)
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
-                        }
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("shelf.quickActions")
-        }
+            }
+            .overlay { shape.strokeBorder(Color.white.opacity(0.10), lineWidth: 1) }
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("shelf.quickActions")
     }
 
     private var actionRows: some View {
         ViewThatFits(in: .horizontal) {
-            fullActionRow
+            labeledRow(compact: false)
+                .fixedSize(horizontal: true, vertical: false)
+            labeledRow(compact: true)
                 .fixedSize(horizontal: true, vertical: false)
             compactActionRow
                 .fixedSize(horizontal: true, vertical: false)
         }
     }
 
-    private var fullActionRow: some View {
+    private func labeledRow(compact: Bool) -> some View {
         HStack(spacing: 4) {
             ForEach(ShelfAction.allCases) { action in
-                actionButton(action, title: action.title)
+                actionButton(action, title: compact ? action.compactTitle : action.title)
             }
         }
     }
@@ -72,12 +55,18 @@ struct ShelfQuickActionBar: View {
                 menuButton(.copyPath)
                 menuButton(.revealInFinder)
             } label: {
-                Label("More", systemImage: "ellipsis.circle")
-                    .foregroundStyle(presentationStyle == .island
-                                     ? Color.white.opacity(0.92) : Color.primary)
+                HStack(spacing: 4) {
+                    Image(systemName: "ellipsis.circle")
+                    Text("More")
+                }
+                .font(.system(size: NSFont.smallSystemFontSize, weight: .medium))
+                .padding(.horizontal, ActionBarMetrics.labelPadding)
             }
             .menuStyle(.button)
-            .controlSize(.small)
+            .menuIndicator(.hidden)
+            .buttonStyle(OverflowButtonStyle())
+            .help("More")
+            .accessibilityLabel("More")
             .disabled(
                 runner == nil
                     || (!ShelfActionCatalog.canPerform(.copyPath, on: items)
@@ -88,18 +77,19 @@ struct ShelfQuickActionBar: View {
     }
 
     private func actionButton(_ action: ShelfAction, title: String) -> some View {
-        ShelfActionButton(
+        let enabled = runner != nil && ShelfActionCatalog.canPerform(action, on: items)
+        return ShelfActionButton(
             title: title,
             accessibilityLabel: action.title,
             accessibilityHint: action.accessibilityHint,
             systemImage: action.systemImage,
             identifier: action.accessibilityIdentifier,
-            isEnabled: runner != nil && ShelfActionCatalog.canPerform(action, on: items),
-            firesOnMouseDown: action == .share,
-            usesIslandAppearance: presentationStyle == .island
+            firesOnMouseDown: action == .share
         ) { anchorView in
             runner?.perform(action, on: items, relativeTo: anchorView)
         }
+        .modifier(ActionButtonSurface())
+        .disabled(!enabled)
     }
 
     @ViewBuilder
@@ -115,6 +105,46 @@ struct ShelfQuickActionBar: View {
     }
 }
 
+private enum ActionBarMetrics {
+    static let radius: CGFloat = 12
+    static let inset: CGFloat = 5
+    static let labelPadding: CGFloat = 9
+    static let buttonShape = RoundedRectangle(cornerRadius: radius - inset, style: .continuous)
+}
+
+private struct OverflowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.modifier(ActionButtonSurface(isPressed: configuration.isPressed))
+    }
+}
+
+/// The menu and borderless AppKit buttons share one visible bezel.
+private struct ActionButtonSurface: ViewModifier {
+    @Environment(\.shelfPresentationStyle) private var style
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovering = false
+    var isPressed = false
+
+    private var fillOpacity: Double {
+        if !isEnabled { return 0.045 }
+        if isPressed { return 0.22 }
+        return isHovering ? 0.15 : 0.09
+    }
+
+    func body(content: Content) -> some View {
+        let height = style == .island ? IslandGeometryResolver.shelfQuickActionsHeight : 36
+        let tint = style == .island ? Color.white : Color.primary
+        content
+            .frame(height: height - 2 * ActionBarMetrics.inset)
+            .foregroundStyle(tint.opacity(isEnabled ? 0.92 : 0.42))
+            .background {
+                ActionBarMetrics.buttonShape.fill(tint.opacity(fillOpacity))
+            }
+            .contentShape(ActionBarMetrics.buttonShape)
+            .onHover { isHovering = $0 }
+    }
+}
+
 /// AppKit bridge used for every quick action so the controls keep native focus
 /// rings and VoiceOver behavior. Share alone sends on leftMouseDown because
 /// NSSharingServicePicker explicitly requires that timing.
@@ -124,9 +154,7 @@ private struct ShelfActionButton: NSViewRepresentable {
     let accessibilityHint: String
     let systemImage: String
     let identifier: String
-    let isEnabled: Bool
     let firesOnMouseDown: Bool
-    let usesIslandAppearance: Bool
     let perform: @MainActor (NSView) -> Void
 
     @MainActor
@@ -146,70 +174,68 @@ private struct ShelfActionButton: NSViewRepresentable {
         Coordinator(perform: perform)
     }
 
-    func makeNSView(context: Context) -> NSButton {
-        let button = NSButton(
-            title: title,
-            target: context.coordinator,
-            action: #selector(Coordinator.invoke(_:))
-        )
-        button.bezelStyle = .rounded
+    final class Button: NSButton {
+        // Borderless NSButton alignment insets depend on the symbol's baseline.
+        override var alignmentRectInsets: NSEdgeInsets { .init() }
+
+        override var intrinsicContentSize: NSSize {
+            var size = super.intrinsicContentSize
+            size.width = ceil(size.width) + 2 * ActionBarMetrics.labelPadding
+            return size
+        }
+
+        private var buttonPath: NSBezierPath {
+            NSBezierPath(cgPath: ActionBarMetrics.buttonShape.path(in: bounds).cgPath)
+        }
+
+        override func drawFocusRingMask() {
+            buttonPath.fill()
+        }
+
+        override func draw(_ dirtyRect: NSRect) {
+            if isHighlighted && isEnabled {
+                NSColor.labelColor.withAlphaComponent(0.12).setFill()
+                buttonPath.fill()
+            }
+            super.draw(dirtyRect)
+        }
+    }
+
+    func makeNSView(context: Context) -> Button {
+        let button = Button(frame: .zero)
+        button.target = context.coordinator
+        button.action = #selector(Coordinator.invoke(_:))
+        button.isBordered = false
         button.controlSize = .small
-        button.image = NSImage(systemSymbolName: systemImage, accessibilityDescription: nil)
         button.imagePosition = .imageLeading
+        button.imageHugsTitle = true
         button.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
-        button.toolTip = accessibilityHint
-        button.setAccessibilityLabel(accessibilityLabel)
-        button.setAccessibilityHelp(accessibilityHint)
-        button.setAccessibilityIdentifier(identifier)
-        button.isEnabled = isEnabled
-        applyAppearance(to: button)
         if firesOnMouseDown {
             button.sendAction(on: .leftMouseDown)
         }
         return button
     }
 
-    func updateNSView(_ button: NSButton, context: Context) {
+    func updateNSView(_ button: Button, context: Context) {
         context.coordinator.perform = perform
         button.title = title
         button.image = NSImage(systemSymbolName: systemImage, accessibilityDescription: nil)
         button.toolTip = accessibilityHint
         button.setAccessibilityLabel(accessibilityLabel)
         button.setAccessibilityHelp(accessibilityHint)
-        button.isEnabled = isEnabled
-        applyAppearance(to: button)
+        button.setAccessibilityIdentifier(identifier)
+        // VoiceOver reaches the cell on macOS, where the symbol can supply its own label.
+        button.cell?.setAccessibilityLabel(accessibilityLabel)
+        button.cell?.setAccessibilityIdentifier(identifier)
+        button.isEnabled = context.environment.isEnabled
+        let island = context.environment.shelfPresentationStyle == .island
+        button.appearance = island ? NSAppearance(named: .darkAqua) : nil
+        button.contentTintColor = island ? .white.withAlphaComponent(0.92) : nil
     }
 
-    private func applyAppearance(to button: NSButton) {
-        guard usesIslandAppearance else {
-            button.appearance = nil
-            button.contentTintColor = nil
-            button.bezelColor = nil
-            button.bezelStyle = .rounded
-            button.title = title
-            return
-        }
-        let foreground = NSColor.white.withAlphaComponent(button.isEnabled ? 0.92 : 0.42)
-        button.appearance = NSAppearance(named: .darkAqua)
-        button.attributedTitle = NSAttributedString(
-            string: title,
-            attributes: [
-                .foregroundColor: foreground,
-                .font: NSFont.systemFont(
-                    ofSize: NSFont.smallSystemFontSize,
-                    weight: .medium
-                ),
-            ]
-        )
-        button.image = NSImage(
-            systemSymbolName: systemImage,
-            accessibilityDescription: nil
-        )?.withSymbolConfiguration(
-            NSImage.SymbolConfiguration(paletteColors: [foreground])
-        )
-        button.contentTintColor = foreground
-        button.bezelColor = NSColor.white.withAlphaComponent(0.09)
-        button.bezelStyle = .recessed
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: Button, context: Context) -> CGSize? {
+        let size = nsView.intrinsicContentSize
+        return CGSize(width: size.width, height: proposal.height ?? size.height)
     }
 }
 

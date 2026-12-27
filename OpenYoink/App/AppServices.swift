@@ -62,6 +62,7 @@ final class AppServices {
         additionalProtectedPaths: { [weak self] in
             (self?.deliveryCoordinator.protectedMaterializedPaths ?? [])
                 .union(self?.islandModules.favoriteFolderDropCoordinator.protectedPaths ?? [])
+                .union(self?.islandModules.airDropCoordinator.protectedPaths ?? [])
         },
         prepareRestoredItems: { [weak self] items in
             guard let self else { return items }
@@ -89,6 +90,7 @@ final class AppServices {
     )
     private lazy var itemRecoveryController: ItemRecoveryController = ItemRecoveryController(
         store: shelfStore, bookmarkService: bookmarkService, notices: shelfNotice,
+        tempFileService: tempFileService,
         openStorageRecovery: { [weak self] in self?.settingsWindowController.show(pane: .storage) }
     )
     private lazy var shelfActionRunner = ShelfActionRunner(bookmarkService: bookmarkService, notices: shelfNotice)

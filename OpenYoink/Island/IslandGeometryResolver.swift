@@ -67,6 +67,7 @@ enum IslandGeometryResolver {
         var compactFrame: CGRect
         var expandedFrame: CGRect
         var workspaceHeight: CGFloat = 0
+        var systemDetailsHeight: CGFloat = 0
         var showsAirDropBar = false
         var strictHitBox: Bool = true
         var activationFrame: CGRect
@@ -143,8 +144,14 @@ enum IslandGeometryResolver {
         }
 
         func floatingDotHitFrame(classicPadding: CGFloat) -> CGRect {
-            let padding = strictHitBox ? 0 : classicPadding
-            return floatingDotFrame.insetBy(dx: -padding, dy: -padding)
+            let frame = floatingDotFrame
+            guard strictHitBox else {
+                return frame.insetBy(dx: -classicPadding, dy: -classicPadding)
+            }
+            let diameter = IslandGeometryResolver.floatingDotDiameter
+            let radius = diameter / 2 + 1
+            return CGRect(x: frame.midX - radius, y: frame.midY - radius,
+                          width: radius * 2, height: radius * 2).integral
         }
 
         func containsCompactClickPoint(
@@ -154,7 +161,7 @@ enum IslandGeometryResolver {
             if hasPhysicalNotch || floatingPresentation == .capsule {
                 return compactHitFrame.contains(point)
             }
-            return floatingPresentation == .dot && floatingDotFrame.contains(point)
+            return floatingPresentation == .dot && floatingDotHitFrame(classicPadding: 0).contains(point)
         }
 
         func containsHoverActivationPoint(
@@ -198,6 +205,31 @@ enum IslandGeometryResolver {
                                    width: expandedFrame.width, height: height).integral
         }
 
+        mutating func fitDashboardHeight(
+            chromeHeight: CGFloat,
+            visibleHeight: CGFloat,
+            workspaceHeight: CGFloat,
+            hasSystem: Bool,
+            isSystemDetailsExpanded: Bool,
+            hasTimer: Bool,
+            isTimerCompact: Bool,
+            showsAirDropBar: Bool
+        ) {
+            let preferredHeight = chromeHeight + IslandGeometryResolver.preferredDashboardContentHeight(
+                hasSystem: hasSystem, isSystemDetailsExpanded: isSystemDetailsExpanded,
+                workspaceHeight: workspaceHeight, hasTimer: hasTimer,
+                isTimerCompact: isTimerCompact, showsAirDropBar: showsAirDropBar
+            )
+            fitExpandedHeight(preferredHeight, visibleHeight: visibleHeight)
+            let overflow = max(0, preferredHeight - expandedFrame.height)
+            let preferredDetails = hasSystem && isSystemDetailsExpanded
+                ? IslandGeometryResolver.systemDetailsExtraHeight : 0
+            systemDetailsHeight = max(0, preferredDetails - overflow)
+            let remainingOverflow = max(0, overflow - preferredDetails)
+            let workspaceFloor = min(workspaceHeight, IslandGeometryResolver.minimumWorkspaceZoneHeight)
+            self.workspaceHeight = max(workspaceFloor, workspaceHeight - remainingOverflow)
+        }
+
         var cameraHousingWidth: CGFloat { cameraHousingFrame.width }
         var topInset: CGFloat { cameraHousingFrame.height }
     }
@@ -224,6 +256,7 @@ enum IslandGeometryResolver {
     static let expandedPreferredHeight: CGFloat = 360
     static let systemBarHeight: CGFloat = 40
     static let systemDetailsExtraHeight: CGFloat = 184
+    static let minimumWorkspaceZoneHeight: CGFloat = 112
     static let maximumWorkspaceZoneHeight: CGFloat = 296
     static let workspaceCardSpacing: CGFloat = 12
     static let workspaceHeaderHeight: CGFloat = 24

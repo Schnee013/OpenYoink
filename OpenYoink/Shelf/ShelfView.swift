@@ -322,13 +322,18 @@ struct ShelfView: View {
                     }
                     .buttonStyle(ShelfIconButtonStyle())
                     .disabled(!airDropItems.contains(where: IslandAirDropCoordinator.isShareableItem))
+                    .task { airDrop.prewarmIfNeeded() }
                     .help(Text("Send via AirDrop"))
                     .accessibilityLabel(Text("Send via AirDrop"))
                 }
                 Button {
                     onInteract?()
-                    interaction.showsIslandSearch.toggle()
-                    if interaction.showsIslandSearch { searchFocused = true }
+                    if interaction.isIslandSearchVisible(in: store) {
+                        closeIslandSearch()
+                    } else {
+                        interaction.showsIslandSearch = true
+                        searchFocused = true
+                    }
                 } label: {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 11, weight: .medium))
@@ -955,12 +960,12 @@ struct ShelfView: View {
     }
 
     private var shouldShowTopLevelQuickActions: Bool {
-        // Keep the AirDrop destination stationary as the drag crosses the Shelf.
-        if presentationStyle == .island, islandCoordinator.currentLayout?.showsAirDropBar == true {
-            return false
-        }
-        return interaction.showsTopLevelQuickActions(for: topLevelActionItems,
-                                                    isDropTargeted: dropTargetState.isTargeted)
+        interaction.showsTopLevelQuickActions(
+            for: topLevelActionItems,
+            isDropTargeted: dropTargetState.isTargeted,
+            showsAirDropBar: presentationStyle == .island && islandCoordinator.currentLayout?.showsAirDropBar == true,
+            isDraggingOut: presentationStyle == .island && transferStore.dragSessionsInFlight > 0
+        )
     }
 
     private func select(_ id: UUID, additive: Bool) {

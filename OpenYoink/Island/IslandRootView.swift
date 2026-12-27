@@ -115,9 +115,11 @@ struct IslandRootView: View {
 
     private func renderSurface(_ state: IslandSurfaceState) {
         requestedSurfaceTransitionID = coordinator.surfaceTransitionID
-        if reduceMotion {
+        if reduceMotion || !coordinator.animatesSurfaceTransition {
             activeSurfaceAnimation = nil
-            renderedSurfaceState = state
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { renderedSurfaceState = state }
             coordinator.completeSurfaceTransition(requestedSurfaceTransitionID)
             return
         }
