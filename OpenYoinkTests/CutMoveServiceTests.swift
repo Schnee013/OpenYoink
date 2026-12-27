@@ -246,7 +246,7 @@ final class CutMoveServiceTests: XCTestCase {
         XCTAssertEqual(DropImportCoordinator.dropMode(for: url, modifiers: .command), .copy)
     }
 
-    func testImport_moveMode_isIgnoredAndReferencesOriginals() throws {
+    func testImport_disabledMoveKeepsTransientOriginal() throws {
         var context = makeContext()
         defer { context.cleanup() }
         let source = try makeSourceFile(in: &context, named: "untouched.txt")
@@ -268,7 +268,7 @@ final class CutMoveServiceTests: XCTestCase {
         let item = try XCTUnwrap(result.items.first)
         XCTAssertEqual(result.pendingMaterializations, 0)
         XCTAssertFalse(item.isCut)
-        XCTAssertEqual(item.path, source.path)
+        XCTAssertTrue(try XCTUnwrap(item.fileURL).isContained(in: context.tempFileService.directoryURL))
         XCTAssertEqual(trashed.withLock { $0 }, [], "Cut-move on drop is disabled and must never trash originals.")
         XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
     }
@@ -294,7 +294,7 @@ final class CutMoveServiceTests: XCTestCase {
 
         let item = try XCTUnwrap(result.items.first)
         XCTAssertFalse(item.isCut)
-        XCTAssertEqual(item.path, source.path, "Copy mode stores a reference to the original.")
+        XCTAssertTrue(try XCTUnwrap(item.fileURL).isContained(in: context.tempFileService.directoryURL))
         XCTAssertEqual(trashed.withLock { $0 }, [], "Copy mode skips trash.")
         XCTAssertTrue(FileManager.default.fileExists(atPath: source.path), "Copy mode leaves the original in place.")
     }

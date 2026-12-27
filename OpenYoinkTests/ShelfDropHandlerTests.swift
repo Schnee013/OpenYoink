@@ -4,6 +4,42 @@ import XCTest
 
 @MainActor
 final class ShelfDropHandlerTests: XCTestCase {
+    func testRedropRepairsOnlyMatchingDeniedCardAndExportsManagedCopy() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("sample.txt")
+        try Data([1, 2, 3]).write(to: file)
+        var denied = ShelfItem(kind: .file, path: file.path, displayName: "Sample")
+        denied.availability = .externalFileAccessDenied
+        var other = ShelfItem(kind: .file, path: file.path + ".other", displayName: "Sample")
+        other.availability = .externalFileAccessDenied
+        let stack = ShelfItem(kind: .stack, displayName: "Stack", children: [denied])
+        let store = ShelfStore(items: [other, stack])
+        let bookmarks = BookmarkService()
+        let temp = TempFileService(directoryURL: root.appendingPathComponent("managed"))
+        let coordinator = DropImportCoordinator(bookmarkService: bookmarks, tempFileService: temp)
+        let handler = ShelfDropHandler(store: store, coordinator: coordinator, notices: ShelfNoticeModel())
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        XCTAssertFalse(pasteboard.defersFileReadUntilDrop)
+        XCTAssertTrue(pasteboard.writeObjects([file as NSURL]))
+        XCTAssertTrue(handler.performDrop(from: pasteboard, isInternal: false))
+        XCTAssertEqual(store.items.map(\.id), [other.id, stack.id])
+        XCTAssertEqual(store.items.first, other)
+        let repaired = try XCTUnwrap(store.itemRecursively(withID: denied.id))
+        XCTAssertEqual(repaired.availability, .available)
+        XCTAssertEqual(store.items.last?.availability, .available)
+        let copy = try XCTUnwrap(repaired.fileURL)
+        XCTAssertTrue(copy.isContained(in: temp.directoryURL))
+        try FileManager.default.removeItem(at: file)
+        let writer = try XCTUnwrap(DragPayloadBuilder.makePasteboardWriter(for: repaired, bookmarkService: bookmarks))
+        pasteboard.clearContents()
+        XCTAssertTrue(pasteboard.writeObjects([writer]))
+        let exported = try XCTUnwrap(pasteboard.fileURLs().first)
+        XCTAssertEqual(try Data(contentsOf: exported), Data([1, 2, 3]))
+    }
+
     func testTutorialTokenAllowsAnInternalDropAndForcesCopy() {
         let notices = ShelfNoticeModel()
         let coordinator = DropImportCoordinator(
@@ -54,7 +90,7 @@ final class ShelfDropHandlerTests: XCTestCase {
             gridGeometry: ShelfGridGeometry(),
             dropOverride: DragContainerDropOverride(
                 isActive: { false },
-                canHandle: { _ in true },
+                evaluate: { _ in .accepted },
                 perform: { _ in true },
                 fallsThroughWhenUnhandled: { false }
             ),
@@ -94,7 +130,7 @@ final class ShelfDropHandlerTests: XCTestCase {
             gridGeometry: ShelfGridGeometry(),
             dropOverride: DragContainerDropOverride(
                 isActive: { true },
-                canHandle: { targetRect.contains($0.location) },
+                evaluate: { targetRect.contains($0.location) ? .accepted : .untargeted },
                 perform: { _ in
                     overridePerformed += 1
                     return true

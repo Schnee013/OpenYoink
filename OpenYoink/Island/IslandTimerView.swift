@@ -152,7 +152,7 @@ struct IslandCompactTimerCard: View {
                     .fixedSize(horizontal: true, vertical: false)
             }
 
-            if timerStore.mode == .focus && (timerStore.state == .idle || hasGoal) {
+            if timerStore.mode == .focus {
                 goalField
             } else {
                 Spacer(minLength: 6)

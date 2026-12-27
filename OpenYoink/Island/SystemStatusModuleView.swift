@@ -119,6 +119,7 @@ struct IslandCompactSystemBar: View {
     @Environment(SystemStatusModuleStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var isExpanded: Bool
+    var detailsHeight = IslandGeometryResolver.systemDetailsExtraHeight
     @State private var isBarHovering = false
 
     private var snapshot: SystemSnapshot { store.snapshot }
@@ -206,9 +207,11 @@ struct IslandCompactSystemBar: View {
                        ? String(localized: "Hide system details")
                        : String(localized: "Show system details")))
 
-            if isExpanded {
-                expandedDetails
-                    .padding(.top, 8)
+            if isExpanded && detailsHeight > 0 {
+                let topInset = min(8, detailsHeight)
+                ScrollView(.vertical) { expandedDetails }
+                    .frame(height: detailsHeight - topInset)
+                    .padding(.top, topInset)
                     .transition(reduceMotion
                                 ? .opacity
                                 : .opacity.combined(with: .move(edge: .top)))
@@ -305,29 +308,27 @@ struct IslandCompactSystemBar: View {
                         .foregroundStyle(.white.opacity(0.36))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    ScrollView(.vertical, showsIndicators: true) {
-                        LazyVStack(spacing: 2) {
-                            ForEach(snapshot.topApplications.prefix(6)) { application in
-                                HStack(spacing: 7) {
-                                    SystemStatusFormatting.applicationIcon(application, size: 14)
-                                    Text(application.name)
-                                        .font(.system(size: 10.5, weight: .medium))
-                                        .foregroundStyle(.white.opacity(0.86))
-                                        .lineLimit(1)
-                                    Spacer(minLength: 4)
-                                    Text(SystemStatusFormatting.percent(application.cpuUsage, compact: true))
-                                        .font(.system(size: 10, design: .rounded))
-                                        .monospacedDigit()
-                                        .foregroundStyle(.white.opacity(0.60))
-                                        .frame(width: 36, alignment: .trailing)
-                                    Text(SystemStatusFormatting.bytes(application.memoryBytes.map(Int64.init), compact: true))
-                                        .font(.system(size: 10, design: .rounded))
-                                        .monospacedDigit()
-                                        .foregroundStyle(.white.opacity(0.60))
-                                        .frame(width: 54, alignment: .trailing)
-                                }
-                                .frame(height: 18)
+                    LazyVStack(spacing: 2) {
+                        ForEach(snapshot.topApplications.prefix(6)) { application in
+                            HStack(spacing: 7) {
+                                SystemStatusFormatting.applicationIcon(application, size: 14)
+                                Text(application.name)
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.86))
+                                    .lineLimit(1)
+                                Spacer(minLength: 4)
+                                Text(SystemStatusFormatting.percent(application.cpuUsage, compact: true))
+                                    .font(.system(size: 10, design: .rounded))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.white.opacity(0.60))
+                                    .frame(width: 36, alignment: .trailing)
+                                Text(SystemStatusFormatting.bytes(application.memoryBytes.map(Int64.init), compact: true))
+                                    .font(.system(size: 10, design: .rounded))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.white.opacity(0.60))
+                                    .frame(width: 54, alignment: .trailing)
                             }
+                            .frame(height: 18)
                         }
                     }
                 }
@@ -335,7 +336,7 @@ struct IslandCompactSystemBar: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
             .frame(maxWidth: .infinity)
-            .frame(height: 84, alignment: .top)
+            .frame(minHeight: 84, alignment: .top)
             .background {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(Color.white.opacity(0.038))
@@ -345,8 +346,6 @@ struct IslandCompactSystemBar: View {
                     }
             }
         }
-        .frame(height: IslandGeometryResolver.systemDetailsExtraHeight - 8, alignment: .top)
-        .clipped()
     }
 
     private func detailPill(

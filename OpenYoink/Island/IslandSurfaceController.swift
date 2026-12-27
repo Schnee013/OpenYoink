@@ -70,12 +70,14 @@ final class IslandSurfaceController: NSObject {
     private var islandFrameTransition = ShelfFrameTransitionState()
     private var cachedRightStatusItemMinX: (screenFrame: CGRect, value: CGFloat?, fetchedAt: TimeInterval)?
     private static let statusItemCacheTTL: TimeInterval = 1.5
+    var onWillExpand: (@MainActor () -> Void)?
     init(panel: ShelfPanel, settings: SettingsStore, modules: IslandModules,
          shelfStore: ShelfStore,
          transferStore: TransferStore,
          shelfInteraction: ShelfInteractionState,
          shelfDropTarget: DropTargetState,
-         quickLookCoordinator: QuickLookCoordinator) {
+         quickLookCoordinator: QuickLookCoordinator,
+         onWillExpand: (@MainActor () -> Void)? = nil) {
         self.panel = panel
         self.settings = settings
         self.modules = modules
@@ -84,6 +86,7 @@ final class IslandSurfaceController: NSObject {
         self.shelfInteraction = shelfInteraction
         self.shelfDropTarget = shelfDropTarget
         self.quickLookCoordinator = quickLookCoordinator
+        self.onWillExpand = onWillExpand
         super.init()
         let islandActivityCoordinator = modules.islandActivityCoordinator
         islandActivityCoordinator.onSurfaceStateWillChange = { [weak self] oldState, newState in
@@ -213,7 +216,7 @@ final class IslandSurfaceController: NSObject {
         requiresPointerEntryBeforeAutoCollapse = false
         logIslandPresentation("collapse-request")
         islandActivityCoordinator.collapse(
-            suppressHoverUntilPointerExit: suppressHoverUntilPointerExit
+            suppressHoverUntilPointerExit: suppressHoverUntilPointerExit, animated: animated
         )
         if !animated || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             islandLayoutTask?.cancel()
@@ -222,11 +225,8 @@ final class IslandSurfaceController: NSObject {
             let target = islandTargetFrame()
             _ = islandFrameTransition.request(target, currentFrame: panel.frame)
             if panel.frame != target {
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = 0
-                    panel.animator().setFrame(target, display: true)
-                }
-                panel.setFrame(target, display: true)
+                // Let AppKit draw the new SwiftUI state on its next display pass.
+                panel.setFrame(target, display: false)
             }
         }
     }
@@ -348,6 +348,7 @@ final class IslandSurfaceController: NSObject {
         isFloatingShrinkPending = false
         islandActivityCoordinator.floatingPresentation = .capsule
         panel.ignoresMouseEvents = false
+        onWillExpand?()
 
         let layout = islandLayout(refreshStatusItems: true)
         islandActivityCoordinator.currentLayout = layout
@@ -380,9 +381,11 @@ final class IslandSurfaceController: NSObject {
             content.shelfCount = shelfStore.visibleItems.count
             content.showsShelfSearch = shelfInteraction.isIslandSearchVisible(in: shelfStore)
             content.showsShelfActivity = transferStore.showsShelfActivityStrip
-            content.showsShelfQuickActions = !showsAirDropBar && shelfInteraction.showsTopLevelQuickActions(
+            content.showsShelfQuickActions = shelfInteraction.showsTopLevelQuickActions(
                 for: shelfInteraction.topLevelActionItems(in: shelfStore),
-                isDropTargeted: shelfDropTarget.isTargeted
+                isDropTargeted: shelfDropTarget.isTargeted,
+                showsAirDropBar: showsAirDropBar,
+                isDraggingOut: transferStore.dragSessionsInFlight > 0
             )
         }
         return content
@@ -402,9 +405,7 @@ final class IslandSurfaceController: NSObject {
             _ = settings.islandAdaptiveWorkspaceHeightEnabled
             _ = settings.islandCompactTimerEnabled
             _ = workspaceContent
-            if showsAirDropBar {
-                modules.airDropCoordinator.prewarmIfNeeded()
-            }
+            _ = showsAirDropBar
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, !self.isShutDown else { return }
@@ -479,22 +480,20 @@ final class IslandSurfaceController: NSObject {
         )
         let showsAirDrop = showsAirDropBar
         let chromeHeight = (hasNotch ? geometry.safeAreaTop + 8 : 14) + 14
-        let dashboardHeight = IslandGeometryResolver.preferredDashboardContentHeight(
-            hasSystem: islandModuleRegistry.isEnabled(.system),
-            isSystemDetailsExpanded: islandActivityCoordinator.isSystemDetailsExpanded,
-            workspaceHeight: workspaceHeight,
-            hasTimer: islandModuleRegistry.isEnabled(.timer),
-            isTimerCompact: settings.islandCompactTimerEnabled,
-            showsAirDropBar: showsAirDrop
-        )
-        let preferredHeight = islandActivityCoordinator.isShowingModuleLibrary
-            ? max(300, chromeHeight + 260)
-            : chromeHeight + dashboardHeight
-        layout.fitExpandedHeight(preferredHeight, visibleHeight: geometry.visibleFrame.height)
-        // On short displays the workspace absorbs the screen height cap so
-        // its grids scroll and the AirDrop and Focus rows stay in the panel.
-        let overflow = max(0, preferredHeight - layout.expandedFrame.height)
-        layout.workspaceHeight = max(0, workspaceHeight - overflow)
+        if islandActivityCoordinator.isShowingModuleLibrary {
+            layout.fitExpandedHeight(max(300, chromeHeight + 260), visibleHeight: geometry.visibleFrame.height)
+        } else {
+            layout.fitDashboardHeight(
+                chromeHeight: chromeHeight,
+                visibleHeight: geometry.visibleFrame.height,
+                workspaceHeight: workspaceHeight,
+                hasSystem: islandModuleRegistry.isEnabled(.system),
+                isSystemDetailsExpanded: islandActivityCoordinator.isSystemDetailsExpanded,
+                hasTimer: islandModuleRegistry.isEnabled(.timer),
+                isTimerCompact: settings.islandCompactTimerEnabled,
+                showsAirDropBar: showsAirDrop
+            )
+        }
         layout.showsAirDropBar = showsAirDrop
         return layout
     }
@@ -507,7 +506,9 @@ final class IslandSurfaceController: NSObject {
     }
 
     func collapseForAirDrop() {
-        isAirDropCollapsePending = false
+        // Suppress layout callbacks from endDrag and collapse until the single
+        // explicit frame change is complete.
+        defer { isAirDropCollapsePending = false }
         dragWatchTask?.cancel()
         dragWatchTask = nil
         if wasDragActivated || isActiveDragObserved {

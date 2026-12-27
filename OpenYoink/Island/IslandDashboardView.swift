@@ -29,7 +29,10 @@ struct IslandDashboardView: View {
     var body: some View {
         VStack(spacing: IslandGeometryResolver.dashboardSectionSpacing) {
             if hasSystem {
-                IslandCompactSystemBar(isExpanded: systemDetailsBinding)
+                IslandCompactSystemBar(
+                    isExpanded: systemDetailsBinding,
+                    detailsHeight: coordinator.currentLayout?.systemDetailsHeight ?? 0
+                )
             }
 
             if workspaceHeight > 0 {

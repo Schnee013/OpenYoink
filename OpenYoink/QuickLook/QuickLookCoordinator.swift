@@ -138,7 +138,7 @@ enum ItemActions {
         }
     }
 
-    static func resolveFileURL(for item: ShelfItem, bookmarkService: BookmarkService) -> URL? {
+    nonisolated static func resolveFileURL(for item: ShelfItem, bookmarkService: BookmarkService) -> URL? {
         if let bookmark = item.bookmark {
             return try? bookmarkService.resolve(bookmark).url
         }

@@ -46,6 +46,7 @@ struct IslandAirDropBar: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
             coordinator.frame = $0
         }
+        .task { coordinator.prewarmIfNeeded() }
         .onDisappear {
             coordinator.frame = .zero
             coordinator.resetTarget()

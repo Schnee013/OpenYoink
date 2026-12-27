@@ -130,7 +130,10 @@ final class ShelfWindowController: NSObject {
         transferStore: transferStore,
         shelfInteraction: interaction,
         shelfDropTarget: islandDropTargetState,
-        quickLookCoordinator: quickLookCoordinator
+        quickLookCoordinator: quickLookCoordinator,
+        onWillExpand: { [weak self] in
+            self?.itemRecoveryController.refreshAll()
+        }
     )
 
     func beginIslandAirDropCollapseHandoff() { islandSurface.beginAirDropCollapseHandoff() }
@@ -211,6 +214,11 @@ final class ShelfWindowController: NSObject {
             guard let self,
                   self.settings.autoHide else { return }
             self.collapseIsland(animated: true)
+        }
+
+        itemRecoveryController.onPanelWillPresent = { [weak self] in
+            guard let self, self.islandActivityCoordinator.surfaceState.isExpanded else { return }
+            self.collapseIsland(animated: false)
         }
 
         quickLookCoordinator.onPanelWillPresent = { [weak self] origin in

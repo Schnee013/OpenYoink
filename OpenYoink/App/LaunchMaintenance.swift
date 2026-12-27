@@ -84,8 +84,20 @@ final class LaunchMaintenance {
 
     private func resolvePersistedBookmarks() {
         for item in shelfStore.items {
-            if let refreshed = refreshedByResolvingBookmark(item) {
-                shelfStore.update(refreshed)
+            let result = ItemAvailabilityResolver.refresh(
+                item,
+                bookmarkService: bookmarkService
+            )
+            let migrated = tempFileService.migrateReadableEphemeralItems(
+                in: result.item,
+                bookmarkService: bookmarkService
+            )
+            if migrated.didMaterialize {
+                if (try? shelfStore.updateRecursivelyAndPersistNow(migrated.item)) != true {
+                    shelfStore.update(migrated.item)
+                }
+            } else if result.item != item {
+                shelfStore.update(result.item)
             }
         }
     }

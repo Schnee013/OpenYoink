@@ -39,6 +39,7 @@ enum DragPayloadBuilder {
     /// objects. Delivery batches use it so skipped malformed cards do not
     /// inflate the expected outcome count and leave the activity strip stuck.
     static func canMakePasteboardWriter(for item: ShelfItem) -> Bool {
+        guard item.availability == .available else { return false }
         switch strategy(for: item) {
         case .fileBacked, .fileBackedImage:
             return item.path != nil
@@ -83,7 +84,7 @@ enum DragPayloadBuilder {
     static func makeFileAccessLease(for items: [ShelfItem],
                                     bookmarkService: BookmarkService) -> BookmarkAccessLease {
         var accessedURLs: [URL] = []
-        for item in items.flattened where !item.isCut {
+        for item in items.flattened where !item.isCut && item.availability == .available {
             guard strategy(for: item) == .fileBacked || strategy(for: item) == .fileBackedImage,
                   let bookmark = item.bookmark,
                   let resolved = try? bookmarkService.resolve(bookmark) else { continue }
@@ -99,6 +100,7 @@ enum DragPayloadBuilder {
                                      bookmarkService: BookmarkService,
                                      delivery: DeliverySink? = nil,
                                      tutorialSessionToken: String? = nil) -> NSPasteboardWriting? {
+        guard item.availability == .available else { return nil }
         switch strategy(for: item) {
         case .fileBacked, .fileBackedImage:
             return makeFileBackedWriter(for: item,

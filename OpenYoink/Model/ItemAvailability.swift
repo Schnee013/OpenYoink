@@ -9,7 +9,12 @@ import Foundation
 enum ItemAvailability: Sendable, Equatable {
     case available
     case externalFileOffline
+    case externalFileAccessDenied
     case managedCopyMissing
+
+    var canReconnect: Bool {
+        self == .externalFileOffline || self == .externalFileAccessDenied
+    }
 }
 
 /// Resolves bookmarks and recomputes availability without discarding an item.
@@ -24,7 +29,8 @@ enum ItemAvailabilityResolver {
     static func refresh(
         _ item: ShelfItem,
         bookmarkService: BookmarkService,
-        fileExists: (String) -> Bool = FileManager.default.fileExists(atPath:)
+        fileExists: (String) -> Bool = FileManager.default.fileExists(atPath:),
+        isReadable: (String) -> Bool = FileReadAccessProbe.isReadable(atPath:)
     ) -> Result {
         var updated = item
         var requiresPersistence = false
@@ -34,7 +40,8 @@ enum ItemAvailabilityResolver {
             for index in children.indices {
                 let result = refresh(children[index],
                                      bookmarkService: bookmarkService,
-                                     fileExists: fileExists)
+                                     fileExists: fileExists,
+                                     isReadable: isReadable)
                 if result.item != children[index] {
                     children[index] = result.item
                     childrenChanged = true
@@ -82,11 +89,15 @@ enum ItemAvailabilityResolver {
             }
         }
 
-        guard let resolvedURL, fileExists(resolvedURL.path) else {
+        if let resolvedURL, fileExists(resolvedURL.path) {
+            updated.availability = !item.isCut && !isReadable(resolvedURL.path)
+                ? .externalFileAccessDenied : .available
+        } else if !item.isCut, let resolvedURL, FileReadAccessProbe.check(resolvedURL) == .accessDenied {
+            // Access policy can also block the metadata lookup behind fileExists.
+            updated.availability = .externalFileAccessDenied
+        } else {
             updated.availability = unavailableState(for: item)
-            return Result(item: updated, requiresPersistence: requiresPersistence)
         }
-        updated.availability = .available
         return Result(item: updated, requiresPersistence: requiresPersistence)
     }
 
@@ -96,12 +107,15 @@ enum ItemAvailabilityResolver {
 
     /// A stack surfaces the strongest child issue so the collapsed card never
     /// hides missing data. Expanding the stack reveals the exact child/action.
-    private static func aggregateAvailability(of children: [ShelfItem]) -> ItemAvailability {
+    static func aggregateAvailability(of children: [ShelfItem]) -> ItemAvailability {
         if children.contains(where: { $0.availability == .managedCopyMissing }) {
             return .managedCopyMissing
         }
         if children.contains(where: { $0.availability == .externalFileOffline }) {
             return .externalFileOffline
+        }
+        if children.contains(where: { $0.availability == .externalFileAccessDenied }) {
+            return .externalFileAccessDenied
         }
         return .available
     }
@@ -110,7 +124,7 @@ enum ItemAvailabilityResolver {
 /// Pure relocation mutation used by the UI controller and unit tests.
 enum ItemRelocationPlanner {
     static func relocatedItem(from item: ShelfItem, to url: URL, bookmark: Data) -> ShelfItem? {
-        guard item.availability == .externalFileOffline, !item.isCut,
+        guard item.availability.canReconnect, !item.isCut,
               item.kind == .file || item.kind == .folder || item.kind == .image else {
             return nil
         }

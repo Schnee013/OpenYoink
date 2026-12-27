@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 @testable import OpenYoink
 
@@ -23,6 +24,54 @@ final class ShelfActionTests: XCTestCase {
         let url = directory.appendingPathComponent(name)
         try "content".write(to: url, atomically: true, encoding: .utf8)
         return url
+    }
+
+    func testQuickActionsFitBothPresentationsWithoutClippingNativeButtons() {
+        for style in [ShelfPresentationStyle.island, .classic] {
+            checkQuickActions(style, width: 370, titles: ShelfAction.allCases.map(\.title))
+            checkQuickActions(style, width: 242, titles: ShelfAction.allCases.map(\.compactTitle))
+            checkQuickActions(style, width: 188, titles: [ShelfAction.share.title])
+        }
+    }
+
+    private func checkQuickActions(_ style: ShelfPresentationStyle, width: CGFloat, titles: [String]) {
+        let height = style == .island ? IslandGeometryResolver.shelfQuickActionsHeight : 36
+        let item = ShelfItem(kind: .file, path: "/tmp/example.txt", displayName: "example")
+        let host = NSHostingView(rootView: ShelfQuickActionBar(items: [item])
+            .environment(\.shelfPresentationStyle, style)
+            .environment(\.shelfActionRunner, ShelfActionRunner(bookmarkService: bookmarks,
+                                                              notices: ShelfNoticeModel()))
+            .frame(width: width, height: height))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        func buttons(in view: NSView) -> [NSButton] {
+            if let button = view as? NSButton { return [button] }
+            return view.subviews.flatMap { buttons(in: $0) }
+        }
+        let visible = buttons(in: host)
+            .filter { !$0.isHiddenOrHasHiddenAncestor }
+            .sorted { $0.convert($0.bounds, to: host).minX < $1.convert($1.bounds, to: host).minX }
+        XCTAssertEqual(visible.map(\.title), titles)
+        for (button, action) in zip(visible, ShelfAction.allCases) {
+            let rect = button.convert(button.bounds, to: host)
+            XCTAssertTrue(rect.minX >= 5)
+            XCTAssertLessThanOrEqual(rect.maxX, width - 5)
+            XCTAssertEqual(rect.minY, 5, accuracy: 0.5)
+            XCTAssertEqual(rect.maxY, height - 5, accuracy: 0.5)
+            XCTAssertTrue(rect.width + 0.5 >= button.intrinsicContentSize.width)
+            XCTAssertTrue(button.isEnabled)
+            XCTAssertFalse(button.isBordered)
+            let element = NSAccessibility.unignoredDescendant(of: button) as? NSAccessibilityProtocol
+            XCTAssertEqual(element?.accessibilityIdentifier(), action.accessibilityIdentifier)
+            XCTAssertEqual(element?.accessibilityLabel(), action.title)
+            XCTAssertEqual(element?.accessibilityHelp(), action.accessibilityHint)
+            XCTAssertEqual(button.toolTip, action.accessibilityHint)
+            let mask = button.sendAction(on: .leftMouseUp)
+            let expected: NSEvent.EventTypeMask = action == .share ? .leftMouseDown : .leftMouseUp
+            XCTAssertEqual(mask, Int(expected.rawValue))
+        }
     }
 
     func testExplicitSelectionPrefersExpandedStackChildren() {
