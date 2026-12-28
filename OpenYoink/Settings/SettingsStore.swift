@@ -355,6 +355,10 @@ final class SettingsStore {
         didSet { save(islandAdaptiveWorkspaceHeightEnabled, forKey: SettingsKeys.islandAdaptiveWorkspaceHeightEnabled) }
     }
 
+    var islandCompactWidthEnabled: Bool {
+        didSet { save(islandCompactWidthEnabled, forKey: SettingsKeys.islandCompactWidthEnabled) }
+    }
+
     var islandAirDropEnabled: Bool {
         didSet { save(islandAirDropEnabled, forKey: SettingsKeys.islandAirDropEnabled) }
     }
@@ -634,6 +638,7 @@ final class SettingsStore {
         )
         let resolvedIslandTimerEnabled = defaults.bool(forKey: SettingsKeys.islandTimerEnabled)
         islandAdaptiveWorkspaceHeightEnabled = defaults.bool(forKey: SettingsKeys.islandAdaptiveWorkspaceHeightEnabled)
+        islandCompactWidthEnabled = defaults.bool(forKey: SettingsKeys.islandCompactWidthEnabled)
         islandAirDropEnabled = defaults.bool(forKey: SettingsKeys.islandAirDropEnabled)
         islandCompactTimerEnabled = defaults.bool(forKey: SettingsKeys.islandCompactTimerEnabled)
         let rawDisplayStyle = defaults.string(forKey: SettingsKeys.islandDisplayStyle)
@@ -694,6 +699,59 @@ final class SettingsStore {
         // legacy keys immediately, including when the user has never
         // changes a module in this process.
         writeLegacyModuleKeys()
+    }
+
+    func resetAllSettings() {
+        // Remove only settings owned by this store. The initializer restores
+        // registered defaults and settings whose defaults are derived in code.
+        let keys = Array(SettingsKeys.registeredDefaults.keys) + [
+            SettingsKeys.appearance,
+            SettingsKeys.customShelfFrame,
+            SettingsKeys.dragAutoAppearMode,
+            SettingsKeys.hotKeyShortcut,
+            SettingsKeys.islandModuleConfiguration,
+        ]
+        for key in keys { defaults.removeObject(forKey: key) }
+
+        let restored = SettingsStore(defaults: defaults)
+        appearance = restored.appearance
+        shelfPosition = restored.shelfPosition
+        classicShelfEnabled = restored.classicShelfEnabled
+        islandEnabled = restored.islandEnabled
+        islandDisplayTarget = restored.islandDisplayTarget
+        preferredShelfSurface = restored.preferredShelfSurface
+        islandHoverRevealEnabled = restored.islandHoverRevealEnabled
+        islandStrictHitBoxEnabled = restored.islandStrictHitBoxEnabled
+        islandHoverRevealDelay = restored.islandHoverRevealDelay
+        islandHoverCollapseDelay = restored.islandHoverCollapseDelay
+        islandDragApproachEnabled = restored.islandDragApproachEnabled
+        islandAdaptiveWorkspaceHeightEnabled = restored.islandAdaptiveWorkspaceHeightEnabled
+        islandCompactWidthEnabled = restored.islandCompactWidthEnabled
+        islandAirDropEnabled = restored.islandAirDropEnabled
+        islandCompactTimerEnabled = restored.islandCompactTimerEnabled
+        islandDisplayStyle = restored.islandDisplayStyle
+        islandFloatingIdleStyle = restored.islandFloatingIdleStyle
+        islandModuleConfiguration = restored.islandModuleConfiguration
+        shelfWidth = restored.shelfWidth
+        shelfEdgeOffset = restored.shelfEdgeOffset
+        edgeTabEnabled = restored.edgeTabEnabled
+        edgeTabIconVisible = restored.edgeTabIconVisible
+        edgeTabIconSize = restored.edgeTabIconSize
+        classicHoverRevealEnabled = restored.classicHoverRevealEnabled
+        classicHoverCollapseEnabled = restored.classicHoverCollapseEnabled
+        classicHoverRevealDelay = restored.classicHoverRevealDelay
+        classicHoverCollapseDelay = restored.classicHoverCollapseDelay
+        autoHide = restored.autoHide
+        keepShelfOpenAfterDrop = restored.keepShelfOpenAfterDrop
+        autoHideWhenEmpty = restored.autoHideWhenEmpty
+        dragOutRemovalPolicy = restored.dragOutRemovalPolicy
+        language = restored.language
+        customShelfFrame = restored.customShelfFrame
+        hotKeyEnabled = restored.hotKeyEnabled
+        dragAutoAppearMode = restored.dragAutoAppearMode
+        edgeTriggerSensitivity = restored.edgeTriggerSensitivity
+        hotKeyShortcut = restored.hotKeyShortcut
+        ignoredAppBundleIDs = restored.ignoredAppBundleIDs
     }
 
     private func persistIslandModuleConfiguration() {

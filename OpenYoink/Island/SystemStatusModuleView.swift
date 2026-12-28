@@ -117,6 +117,7 @@ private enum SystemStatusFormatting {
 /// values and status dots, and expands inline details on click.
 struct IslandCompactSystemBar: View {
     @Environment(SystemStatusModuleStore.self) private var store
+    @Environment(SettingsStore.self) private var settings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var isExpanded: Bool
     var detailsHeight = IslandGeometryResolver.systemDetailsExtraHeight
@@ -147,7 +148,8 @@ struct IslandCompactSystemBar: View {
                         systemImage: "memorychip",
                         label: "Memory",
                         value: SystemStatusFormatting.memoryPercent(snapshot),
-                        severity: snapshot.memorySeverity
+                        severity: snapshot.memorySeverity,
+                        minimumWidth: settings.islandCompactWidthEnabled ? 108 : 0
                     )
                     barDivider
                     compactMetric(
@@ -184,8 +186,8 @@ struct IslandCompactSystemBar: View {
                         .frame(width: 16)
                         .padding(.leading, 4)
                 }
-                .padding(.leading, 12)
-                .padding(.trailing, 10)
+                .padding(.leading, settings.islandCompactWidthEnabled ? 10 : 12)
+                .padding(.trailing, settings.islandCompactWidthEnabled ? 8 : 10)
                 .frame(maxWidth: .infinity)
                 .frame(height: 40)
                 .background {
@@ -231,7 +233,7 @@ struct IslandCompactSystemBar: View {
         Rectangle()
             .fill(Color.white.opacity(0.08))
             .frame(width: 1, height: 14)
-            .padding(.horizontal, 5)
+            .padding(.horizontal, settings.islandCompactWidthEnabled ? 4 : 5)
             .accessibilityHidden(true)
     }
 
@@ -239,10 +241,11 @@ struct IslandCompactSystemBar: View {
         systemImage: String,
         label: LocalizedStringKey?,
         value: String,
-        severity: SystemMetricSeverity
+        severity: SystemMetricSeverity,
+        minimumWidth: CGFloat = 0
     ) -> some View {
         let tint = severity.indicatorColor
-        return HStack(spacing: 4) {
+        return HStack(spacing: settings.islandCompactWidthEnabled ? 3 : 4) {
             Image(systemName: systemImage)
                 .font(.system(size: 10.5, weight: .semibold))
                 .foregroundStyle(tint?.opacity(0.92) ?? Color.white.opacity(0.48))
@@ -251,6 +254,7 @@ struct IslandCompactSystemBar: View {
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(Color.white.opacity(0.52))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
             Text(value)
                 .font(.system(size: 11.5, weight: .semibold, design: .rounded))
@@ -265,7 +269,8 @@ struct IslandCompactSystemBar: View {
                     .accessibilityHidden(true)
             }
         }
-        .frame(maxWidth: .infinity)
+        .padding(.horizontal, settings.islandCompactWidthEnabled ? 3 : 4)
+        .frame(minWidth: minimumWidth, maxWidth: .infinity)
     }
 
     private var expandedDetails: some View {
@@ -356,7 +361,8 @@ struct IslandCompactSystemBar: View {
         severity: SystemMetricSeverity
     ) -> some View {
         let tint = severity.indicatorColor
-        return VStack(alignment: .leading, spacing: 2) {
+        let compactWidth = settings.islandCompactWidthEnabled
+        return VStack(alignment: .leading, spacing: compactWidth ? 1 : 2) {
             HStack(spacing: 4) {
                 Image(systemName: systemImage)
                     .foregroundStyle(tint?.opacity(0.9) ?? Color.white.opacity(0.46))
@@ -378,12 +384,12 @@ struct IslandCompactSystemBar: View {
                 Text(subtitle)
                     .font(.system(size: 8.5))
                     .foregroundStyle(tint?.opacity(0.82) ?? Color.white.opacity(0.42))
-                    .lineLimit(1)
+                    .lineLimit(compactWidth ? 2 : 1)
                     .minimumScaleFactor(0.8)
             }
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 5)
+        .padding(.vertical, compactWidth ? 3 : 5)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background {
             RoundedRectangle(cornerRadius: 10, style: .continuous)

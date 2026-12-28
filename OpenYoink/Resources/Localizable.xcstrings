@@ -455,6 +455,23 @@
         }
       }
     },
+    "%lld/%lld": {
+      "comment": "Selected and total item counts in the compact Shelf header.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld of %lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld/%lld"
+          }
+        }
+      }
+    },
     "%lld of %lld positions pinned": {
       "localizations": {
         "en": {
@@ -2060,6 +2077,22 @@
         }
       }
     },
+    "Classic Wide": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Classic Wide"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "经典宽屏"
+          }
+        }
+      }
+    },
     "Clean Up Unused Files": {
       "extractionState": "manual",
       "localizations": {
@@ -2518,6 +2551,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "颜色主题"
+          }
+        }
+      }
+    },
+    "Compact (Notch-Fitting)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compact (Notch-Fitting)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "紧凑缩窄（贴合刘海）"
           }
         }
       }
@@ -7751,6 +7800,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "原文件缺失"
+          }
+        }
+      }
+    },
+    "Panel width": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Panel width"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "面板宽度"
           }
         }
       }

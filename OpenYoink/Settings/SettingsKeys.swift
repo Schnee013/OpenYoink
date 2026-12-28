@@ -18,6 +18,7 @@ enum SettingsKeys {
     static let islandDragApproachEnabled = prefix + "islandDragApproachEnabled"
     static let islandTimerEnabled = prefix + "islandTimerEnabled"
     static let islandAdaptiveWorkspaceHeightEnabled = prefix + "islandAdaptiveWorkspaceHeightEnabled"
+    static let islandCompactWidthEnabled = prefix + "islandCompactWidthEnabled"
     static let islandAirDropEnabled = prefix + "islandAirDropEnabled"
     static let islandCompactTimerEnabled = prefix + "islandCompactTimerEnabled"
     static let islandDisplayStyle = prefix + "islandDisplayStyle"
@@ -68,6 +69,7 @@ enum SettingsKeys {
             islandDragApproachEnabled: true,
             islandTimerEnabled: true,
             islandAdaptiveWorkspaceHeightEnabled: true,
+            islandCompactWidthEnabled: true,
             islandAirDropEnabled: true,
             islandCompactTimerEnabled: true,
             islandDisplayStyle: IslandDisplayStyle.notch.rawValue,
