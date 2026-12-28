@@ -1,3 +1,5 @@
+import AppKit
+import os
 import XCTest
 @testable import OpenYoink
 
@@ -316,6 +318,111 @@ final class SystemStatusMetricTests: XCTestCase {
             isSandboxed: false,
             isUITesting: false
         ))
+    }
+
+    @MainActor
+    func testExitIPServiceBoundedRetryRecoversAfterTransientPostWakeFailureAndStopsPolling() async throws {
+        let resolvedLocation = ExitIPLocation(
+            countryCode: "US", country: "United States", region: "California",
+            city: "San Jose", fetchedAt: Date(timeIntervalSince1970: 100), languageCode: "en"
+        )
+        let callCount = OSAllocatedUnfairLock(initialState: 0)
+        let center = NotificationCenter()
+        let service = ExitIPLocationService(
+            debounceDelay: .milliseconds(10),
+            wakeSettlingDelay: .milliseconds(10),
+            autoProbeCooldown: .milliseconds(60),
+            retryDelays: [.milliseconds(20), .milliseconds(20)],
+            startsSystemMonitors: false,
+            workspaceNotificationCenter: center
+        ) { _ in
+            let current = callCount.withLock { count -> Int in
+                count += 1
+                return count
+            }
+            if current < 3 {
+                return .init(location: nil, bytesReceived: 0, attempts: 2)
+            }
+            return .init(location: resolvedLocation, bytesReceived: 135, attempts: 1)
+        }
+        defer { service.stop() }
+
+        service.apply(enabled: true, languagePreference: .english)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while service.state != .resolved(resolvedLocation) && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(service.state, .resolved(resolvedLocation))
+        XCTAssertEqual(callCount.withLock { $0 }, 3)
+
+        // Once resolved, zero background polling occurs.
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(callCount.withLock { $0 }, 3)
+    }
+
+    @MainActor
+    func testExitIPServiceDefersEventsDuringCooldownAndRecoversOnWakeOrExpand() async throws {
+        let loc1 = ExitIPLocation(
+            countryCode: "US", country: "United States", region: "California",
+            city: nil, fetchedAt: Date(timeIntervalSince1970: 100), languageCode: "en"
+        )
+        let loc2 = ExitIPLocation(
+            countryCode: "SG", country: "Singapore", region: "Singapore",
+            city: nil, fetchedAt: Date(timeIntervalSince1970: 200), languageCode: "en"
+        )
+        let loc3 = ExitIPLocation(
+            countryCode: "JP", country: "Japan", region: "Tokyo",
+            city: nil, fetchedAt: Date(timeIntervalSince1970: 300), languageCode: "en"
+        )
+        let scripted = OSAllocatedUnfairLock<[ExitIPLocation?]>(initialState: [loc1, loc2, nil, loc3])
+        let center = NotificationCenter()
+        let service = ExitIPLocationService(
+            debounceDelay: .milliseconds(10),
+            wakeSettlingDelay: .milliseconds(15),
+            autoProbeCooldown: .milliseconds(90),
+            retryDelays: [],
+            startsSystemMonitors: false,
+            workspaceNotificationCenter: center
+        ) { _ in
+            let next = scripted.withLock { queue -> ExitIPLocation? in
+                queue.isEmpty ? nil : queue.removeFirst()
+            }
+            return .init(location: next, bytesReceived: next == nil ? 0 : 135, attempts: 1)
+        }
+        defer { service.stop() }
+
+        service.apply(enabled: true, languagePreference: .english)
+        let d1 = ContinuousClock.now + .seconds(1)
+        while service.state != .resolved(loc1) && ContinuousClock.now < d1 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(service.state, .resolved(loc1))
+
+        // Proxy update arrives well inside the 90ms cooldown: must be deferred, not dropped.
+        service.handleProxyOrRouteChangeForTesting()
+        let d2 = ContinuousClock.now + .seconds(1)
+        while service.state != .resolved(loc2) && ContinuousClock.now < d2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(service.state, .resolved(loc2))
+
+        // Simulate sleep -> offline -> wake failure -> expand self-heal.
+        service.handleNetworkPathUpdateForTesting(satisfied: false, fingerprint: "offline")
+        XCTAssertEqual(service.state, .offline)
+        service.handleNetworkPathUpdateForTesting(satisfied: true, fingerprint: "wifi-1")
+        center.post(name: NSWorkspace.didWakeNotification, object: nil)
+        let d3 = ContinuousClock.now + .seconds(1)
+        while service.state != .unavailable(previous: nil) && ContinuousClock.now < d3 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(service.state, .unavailable(previous: nil))
+
+        service.recoverIfNeeded()
+        let d4 = ContinuousClock.now + .seconds(1)
+        while service.state != .resolved(loc3) && ContinuousClock.now < d4 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(service.state, .resolved(loc3))
     }
 
     private func snapshotWithApplication(cpu: Double, memory: UInt64) -> SystemSnapshot {

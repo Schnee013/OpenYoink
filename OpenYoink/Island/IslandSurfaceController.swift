@@ -245,7 +245,7 @@ final class IslandSurfaceController: NSObject {
     private func compactWindowFrame(for layout: IslandGeometryResolver.Layout) -> NSRect {
         switch islandActivityCoordinator.floatingPresentation {
         case .capsule:
-            return layout.compactFrame
+            return layout.compactWindowFrame
         case .dot, .hidden:
             return isFloatingShrinkPending ? layout.compactFrame : layout.floatingDotFrame
         }
@@ -278,12 +278,12 @@ final class IslandSurfaceController: NSObject {
             floatingShrinkTask = nil
             isFloatingShrinkPending = false
             // Grow the panel before SwiftUI draws the pill into it.
-            if coordinator.surfaceState == .compact, panel.frame != layout.compactFrame {
+            if coordinator.surfaceState == .compact, panel.frame != layout.compactWindowFrame {
                 islandLayoutTask?.cancel()
                 islandLayoutTask = nil
                 islandFrameTransition.reset()
-                _ = islandFrameTransition.request(layout.compactFrame, currentFrame: panel.frame)
-                panel.setFrame(layout.compactFrame, display: true)
+                _ = islandFrameTransition.request(layout.compactWindowFrame, currentFrame: panel.frame)
+                panel.setFrame(layout.compactWindowFrame, display: true)
             }
         } else if current == .capsule,
                   !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
@@ -349,6 +349,9 @@ final class IslandSurfaceController: NSObject {
         islandActivityCoordinator.floatingPresentation = .capsule
         panel.ignoresMouseEvents = false
         onWillExpand?()
+        if islandModuleRegistry.isEnabled(.system), settings.systemExitIPProbeEnabled {
+            modules.exitIPLocationService.recoverIfNeeded()
+        }
 
         let layout = islandLayout(refreshStatusItems: true)
         islandActivityCoordinator.currentLayout = layout
@@ -400,12 +403,18 @@ final class IslandSurfaceController: NSObject {
     }
 
     private func observeDashboardContent() {
+        // The coordinator's onStateDidChange also covers primary activity
+        // publication, removal and expiration.
         withObservationTracking {
             _ = settings.islandStrictHitBoxEnabled
             _ = settings.islandAdaptiveWorkspaceHeightEnabled
+            _ = settings.islandCompactWidthEnabled
             _ = settings.islandCompactTimerEnabled
             _ = workspaceContent
             _ = showsAirDropBar
+            _ = modules.islandTimerStore.state
+            _ = transferStore.hasVisibleActivity
+            _ = modules.favoriteFolderDropCoordinator.isCopying
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, !self.isShutDown else { return }
@@ -455,10 +464,17 @@ final class IslandSurfaceController: NSObject {
             displayStyle: settings.islandDisplayStyle
         )
         let usesNonNotchTopAttached = !hasNotch && settings.islandDisplayStyle == .notch
+        let primaryActivity = islandActivityCoordinator.primaryActivity()
+        let timerEnabled = islandModuleRegistry.isEnabled(.timer)
+        let timerState = modules.islandTimerStore.state
+        let showsLiveNotchStatus = (timerEnabled && timerState.isActive)
+            || transferStore.hasVisibleActivity
+            || modules.favoriteFolderDropCoordinator.isCopying
+            || (primaryActivity?.priority ?? .shelfSummary) > .shelfSummary
         let compactActivity = IslandRootView.resolvedCompactActivity(
-            primary: islandActivityCoordinator.primaryActivity(),
-            timerEnabled: islandModuleRegistry.isEnabled(.timer),
-            timerState: modules.islandTimerStore.state,
+            primary: primaryActivity,
+            timerEnabled: timerEnabled,
+            timerState: timerState,
             timerLiveActivity: modules.islandTimerStore.liveActivity
         )
         let preferredTopAttachedWidth: CGFloat? = compactActivity?.id == "timer.running"
@@ -472,7 +488,9 @@ final class IslandSurfaceController: NSObject {
             displayStyle: settings.islandDisplayStyle,
             preferredTopAttachedCompactWidth: preferredTopAttachedWidth,
             rightStatusItemMinX: rightLimit,
-            strictHitBox: settings.islandStrictHitBoxEnabled
+            strictHitBox: settings.islandStrictHitBoxEnabled,
+            compactWidth: settings.islandCompactWidthEnabled,
+            showsLiveNotchStatus: showsLiveNotchStatus
         )
         let workspaceHeight = IslandGeometryResolver.workspaceZoneHeight(
             workspaceContent, panelWidth: layout.expandedFrame.width,

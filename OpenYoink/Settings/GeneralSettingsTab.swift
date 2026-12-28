@@ -137,6 +137,13 @@ struct GeneralSettingsTab: View {
                     .pickerStyle(.menu)
                     .accessibilityIdentifier("settings.islandAdaptiveWorkspaceHeight")
 
+                    Picker("Panel width", selection: $settings.islandCompactWidthEnabled) {
+                        Text("Compact (Notch-Fitting)").tag(true)
+                        Text("Classic Wide").tag(false)
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("settings.islandCompactWidth")
+
                     Picker("Display", selection: $settings.islandDisplayTarget) {
                         Text("Main Display")
                             .tag(SettingsStore.IslandDisplayTarget.main)

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Network
 import Observation
@@ -321,13 +322,31 @@ private final class DynamicStoreObserver: @unchecked Sendable {
 @MainActor
 @Observable
 final class ExitIPLocationService {
-    static let debounceDelay: Duration = .seconds(2)
-    static let autoProbeCooldown: Duration = .seconds(10)
+    struct FetchResult: Sendable {
+        let location: ExitIPLocation?
+        let bytesReceived: Int
+        let attempts: Int
+    }
+
+    typealias LocationFetcher = @Sendable (String) async -> FetchResult
+
+    static let defaultDebounceDelay: Duration = .seconds(2)
+    static let defaultWakeSettlingDelay: Duration = .seconds(3)
+    static let defaultAutoProbeCooldown: Duration = .seconds(10)
+    static let defaultRetryDelays: [Duration] = [.seconds(3), .seconds(8), .seconds(20)]
 
     private(set) var state: ExitIPProbeState = .disabled
     private(set) var requestCount = 0
     private(set) var totalBytesReceived = 0
     private(set) var lastLatencyMilliseconds: Int?
+
+    @ObservationIgnored private let debounceDelay: Duration
+    @ObservationIgnored private let wakeSettlingDelay: Duration
+    @ObservationIgnored private let autoProbeCooldown: Duration
+    @ObservationIgnored private let retryDelays: [Duration]
+    @ObservationIgnored private let startsSystemMonitors: Bool
+    @ObservationIgnored private let fetcher: LocationFetcher
+    @ObservationIgnored private let workspaceNotificationCenter: NotificationCenter
 
     @ObservationIgnored private let logger = Log.make(category: "ExitIPProbe")
     @ObservationIgnored private let monitorQueue = DispatchQueue(
@@ -336,8 +355,12 @@ final class ExitIPLocationService {
     )
     @ObservationIgnored private var pathMonitor: NWPathMonitor?
     @ObservationIgnored private var dynamicStoreObserver: DynamicStoreObserver?
+    @ObservationIgnored nonisolated(unsafe) private var wakeObserver: NSObjectProtocol?
     @ObservationIgnored private var debounceTask: Task<Void, Never>?
+    @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var probeTask: Task<Void, Never>?
+    @ObservationIgnored private var probeGeneration: UInt64 = 0
+    @ObservationIgnored private var retryAttempt = 0
     @ObservationIgnored private var isMonitoring = false
     @ObservationIgnored private var isNetworkSatisfied = true
     @ObservationIgnored private var hasObservedInitialPath = false
@@ -346,23 +369,33 @@ final class ExitIPLocationService {
     @ObservationIgnored private var currentLanguageCode = "en"
     @ObservationIgnored private var isEnabled = false
 
-    @ObservationIgnored private lazy var session: URLSession = {
-        let config = URLSessionConfiguration.ephemeral
-        config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        config.urlCache = nil
-        config.httpCookieAcceptPolicy = .never
-        config.httpShouldSetCookies = false
-        config.timeoutIntervalForRequest = 6
-        config.timeoutIntervalForResource = 8
-        config.waitsForConnectivity = false
-        return URLSession(configuration: config)
-    }()
+    init(
+        debounceDelay: Duration = ExitIPLocationService.defaultDebounceDelay,
+        wakeSettlingDelay: Duration = ExitIPLocationService.defaultWakeSettlingDelay,
+        autoProbeCooldown: Duration = ExitIPLocationService.defaultAutoProbeCooldown,
+        retryDelays: [Duration] = ExitIPLocationService.defaultRetryDelays,
+        startsSystemMonitors: Bool = true,
+        workspaceNotificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
+        fetcher: @escaping LocationFetcher = ExitIPLocationService.defaultFetchLocation
+    ) {
+        self.debounceDelay = debounceDelay
+        self.wakeSettlingDelay = wakeSettlingDelay
+        self.autoProbeCooldown = autoProbeCooldown
+        self.retryDelays = retryDelays
+        self.startsSystemMonitors = startsSystemMonitors
+        self.workspaceNotificationCenter = workspaceNotificationCenter
+        self.fetcher = fetcher
+    }
 
     deinit {
         debounceTask?.cancel()
+        retryTask?.cancel()
         probeTask?.cancel()
         pathMonitor?.cancel()
         dynamicStoreObserver?.invalidate()
+        if let wakeObserver {
+            workspaceNotificationCenter.removeObserver(wakeObserver)
+        }
     }
 
     func apply(enabled: Bool, languagePreference: SettingsStore.LanguagePreference) {
@@ -382,19 +415,27 @@ final class ExitIPLocationService {
         startMonitoringIfNeeded()
 
         if !wasEnabled || languageChanged || state == .disabled {
-            scheduleProbe(immediate: true, bypassCooldown: true)
+            scheduleProbe(delay: nil, bypassCooldown: true)
         }
     }
 
     func stop() {
+        probeGeneration &+= 1
+        retryAttempt = 0
         debounceTask?.cancel()
         debounceTask = nil
+        retryTask?.cancel()
+        retryTask = nil
         probeTask?.cancel()
         probeTask = nil
         pathMonitor?.cancel()
         pathMonitor = nil
         dynamicStoreObserver?.invalidate()
         dynamicStoreObserver = nil
+        if let wakeObserver {
+            workspaceNotificationCenter.removeObserver(wakeObserver)
+            self.wakeObserver = nil
+        }
         isMonitoring = false
         hasObservedInitialPath = false
         lastPathFingerprint = nil
@@ -402,16 +443,44 @@ final class ExitIPLocationService {
 
     func refreshNow() {
         guard isEnabled else { return }
-        scheduleProbe(immediate: true, bypassCooldown: true)
+        scheduleProbe(delay: nil, bypassCooldown: true)
     }
 
-    // MARK: - Event monitoring (NWPathMonitor + SCDynamicStore)
+    /// Triggered when the user expands the Island: self-heals a previous
+    /// wake/tunnel failure without introducing any background polling timer.
+    func recoverIfNeeded() {
+        guard isEnabled,
+              isNetworkSatisfied,
+              probeTask == nil,
+              debounceTask == nil,
+              retryTask == nil else { return }
+        switch state {
+        case .unavailable, .offline:
+            scheduleProbe(delay: nil, bypassCooldown: false)
+        case .disabled, .probing, .resolved:
+            break
+        }
+    }
+
+    // MARK: - Event monitoring (NWPathMonitor + SCDynamicStore + Wake)
 
     private func startMonitoringIfNeeded() {
         guard !isMonitoring else { return }
         isMonitoring = true
         hasObservedInitialPath = false
         lastPathFingerprint = nil
+
+        wakeObserver = workspaceNotificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.handleSystemWake()
+            }
+        }
+
+        guard startsSystemMonitors else { return }
 
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in
@@ -441,13 +510,35 @@ final class ExitIPLocationService {
         }
     }
 
+    func handleNetworkPathUpdateForTesting(satisfied: Bool, fingerprint: String) {
+        handleNetworkPathUpdate(satisfied: satisfied, fingerprint: fingerprint)
+    }
+
+    func handleProxyOrRouteChangeForTesting() {
+        handleProxyOrRouteChange()
+    }
+
+    private func handleSystemWake() {
+        guard isEnabled else { return }
+        // Cancel any pre-sleep hung request and allow Wi-Fi + proxy tunnels to
+        // settle before probing with fresh ephemeral connections.
+        probeGeneration &+= 1
+        probeTask?.cancel()
+        probeTask = nil
+        scheduleProbe(delay: wakeSettlingDelay, bypassCooldown: true)
+    }
+
     private func handleNetworkPathUpdate(satisfied: Bool, fingerprint: String) {
         guard isEnabled else { return }
         let wasSatisfied = isNetworkSatisfied
         isNetworkSatisfied = satisfied
         if !satisfied {
+            probeGeneration &+= 1
+            retryAttempt = 0
             debounceTask?.cancel()
             debounceTask = nil
+            retryTask?.cancel()
+            retryTask = nil
             probeTask?.cancel()
             probeTask = nil
             lastPathFingerprint = fingerprint
@@ -458,19 +549,21 @@ final class ExitIPLocationService {
         if !hasObservedInitialPath {
             hasObservedInitialPath = true
             lastPathFingerprint = fingerprint
-            if state == .offline || state == .disabled {
-                scheduleProbe(immediate: false, bypassCooldown: false)
+            if (state == .offline || state == .disabled),
+               debounceTask == nil,
+               probeTask == nil {
+                scheduleProbe(delay: debounceDelay, bypassCooldown: false)
             }
             return
         }
         guard !wasSatisfied || fingerprint != lastPathFingerprint else { return }
         lastPathFingerprint = fingerprint
-        scheduleProbe(immediate: false, bypassCooldown: false)
+        scheduleProbe(delay: debounceDelay, bypassCooldown: false)
     }
 
     private func handleProxyOrRouteChange() {
         guard isEnabled, isNetworkSatisfied else { return }
-        scheduleProbe(immediate: false, bypassCooldown: false)
+        scheduleProbe(delay: debounceDelay, bypassCooldown: false)
     }
 
     private nonisolated static func pathFingerprint(_ path: NWPath) -> String {
@@ -483,41 +576,56 @@ final class ExitIPLocationService {
 
     // MARK: - Probe execution
 
-    private func scheduleProbe(immediate: Bool, bypassCooldown: Bool) {
+    private func scheduleProbe(delay: Duration?, bypassCooldown: Bool) {
         guard isEnabled else { return }
         guard isNetworkSatisfied else {
             state = .offline
             return
         }
+        retryAttempt = 0
+        retryTask?.cancel()
+        retryTask = nil
         debounceTask?.cancel()
         debounceTask = Task { @MainActor [weak self] in
-            if !immediate {
-                try? await Task.sleep(for: Self.debounceDelay)
+            if let delay {
+                try? await Task.sleep(for: delay)
             }
             guard let self, !Task.isCancelled, self.isEnabled else { return }
-            self.debounceTask = nil
-            if !bypassCooldown,
-               let last = self.lastProbeStartedAt,
-               ContinuousClock.now - last < Self.autoProbeCooldown {
-                return
+            // Defer rather than silently dropping route/proxy updates that
+            // arrive shortly after an early post-wake probe.
+            if !bypassCooldown, let last = self.lastProbeStartedAt {
+                let elapsed = ContinuousClock.now - last
+                if elapsed < self.autoProbeCooldown {
+                    try? await Task.sleep(for: self.autoProbeCooldown - elapsed)
+                }
             }
+            guard !Task.isCancelled, self.isEnabled, self.isNetworkSatisfied else { return }
+            self.debounceTask = nil
             self.runProbe()
         }
     }
 
     private func runProbe() {
         guard isEnabled, isNetworkSatisfied else { return }
+        retryTask?.cancel()
+        retryTask = nil
         probeTask?.cancel()
+        probeGeneration &+= 1
+        let generation = probeGeneration
         let previous = state.latestLocation
         let language = currentLanguageCode
         lastProbeStartedAt = ContinuousClock.now
         state = .probing(previous: previous)
 
-        let session = self.session
+        let fetcher = self.fetcher
         probeTask = Task { @MainActor [weak self] in
             let start = ContinuousClock.now
-            let result = await Self.fetchLocation(using: session, languageCode: language)
-            guard let self, !Task.isCancelled, self.isEnabled else { return }
+            let result = await fetcher(language)
+            guard let self,
+                  !Task.isCancelled,
+                  self.isEnabled,
+                  self.probeGeneration == generation else { return }
+            self.probeTask = nil
             let elapsed = ContinuousClock.now - start
             let ms = Int((Double(elapsed.components.seconds) * 1000)
                 + (Double(elapsed.components.attoseconds) / 1e15))
@@ -525,26 +633,59 @@ final class ExitIPLocationService {
             self.totalBytesReceived += result.bytesReceived
             self.lastLatencyMilliseconds = ms
             if let location = result.location {
+                self.retryAttempt = 0
                 self.state = .resolved(location)
                 self.logger.notice("Exit IP updated (\(result.bytesReceived)B, \(ms)ms, requests=\(self.requestCount))")
             } else if !self.isNetworkSatisfied {
+                self.retryAttempt = 0
                 self.state = .offline
             } else {
                 self.state = .unavailable(previous: previous)
+                self.scheduleBoundedRetryIfNeeded(for: generation)
             }
         }
     }
 
-    private struct FetchResult: Sendable {
-        let location: ExitIPLocation?
-        let bytesReceived: Int
-        let attempts: Int
+    private func scheduleBoundedRetryIfNeeded(for generation: UInt64) {
+        guard debounceTask == nil,
+              retryAttempt < retryDelays.count else {
+            return
+        }
+        let delay = retryDelays[retryAttempt]
+        retryAttempt += 1
+        let attemptNumber = retryAttempt
+        logger.info("Exit IP probe unavailable; scheduling bounded retry \(attemptNumber, privacy: .public)/\(self.retryDelays.count, privacy: .public)")
+        retryTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: delay)
+            guard let self,
+                  !Task.isCancelled,
+                  self.isEnabled,
+                  self.isNetworkSatisfied,
+                  self.debounceTask == nil,
+                  self.probeGeneration == generation else { return }
+            self.retryTask = nil
+            self.runProbe()
+        }
     }
 
-    private nonisolated static func fetchLocation(
-        using session: URLSession,
-        languageCode: String
-    ) async -> FetchResult {
+    private nonisolated static func makeEphemeralSession() -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.urlCache = nil
+        config.httpCookieAcceptPolicy = .never
+        config.httpShouldSetCookies = false
+        config.timeoutIntervalForRequest = 6
+        config.timeoutIntervalForResource = 8
+        config.waitsForConnectivity = false
+        return URLSession(configuration: config)
+    }
+
+    private nonisolated static func defaultFetchLocation(languageCode: String) async -> FetchResult {
+        // Use a fresh ephemeral session per probe so dead HTTP/2 sockets or
+        // pre-sleep proxy states never persist across sleep/wake or tunnel restarts.
+        let session = makeEphemeralSession()
+        defer { session.finishTasksAndInvalidate() }
+
         var bytesTotal = 0
         var attempts = 0
         let now = Date()
@@ -556,6 +697,8 @@ final class ExitIPLocationService {
             attempts += 1
             var request = URLRequest(url: primaryURL)
             request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.setValue("close", forHTTPHeaderField: "Connection")
+            request.setValue("OpenYoink/1.9.1", forHTTPHeaderField: "User-Agent")
             if let (data, response) = try? await session.data(for: request),
                (response as? HTTPURLResponse)?.statusCode == 200 {
                 bytesTotal += data.count
@@ -574,6 +717,8 @@ final class ExitIPLocationService {
             attempts += 1
             var request = URLRequest(url: fallbackURL)
             request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.setValue("close", forHTTPHeaderField: "Connection")
+            request.setValue("OpenYoink/1.9.1", forHTTPHeaderField: "User-Agent")
             if let (data, response) = try? await session.data(for: request),
                (response as? HTTPURLResponse)?.statusCode == 200 {
                 bytesTotal += data.count

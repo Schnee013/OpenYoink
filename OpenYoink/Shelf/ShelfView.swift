@@ -287,22 +287,27 @@ struct ShelfView: View {
     }
 
     private var islandToolbarControls: some View {
-        @Bindable var store = store
-        return HStack(spacing: 6) {
+        let compactWidth = settings.islandCompactWidthEnabled
+        return HStack(spacing: compactWidth ? 4 : 6) {
             HStack(spacing: 5) {
-                Image(systemName: "tray.full.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
+                if !compactWidth {
+                    Image(systemName: "tray.full.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                }
                 Text("Shelf")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.92))
                     .lineLimit(1)
+                    .fixedSize(horizontal: compactWidth, vertical: false)
                 if !store.items.isEmpty {
-                    Text(countCaption)
+                    Text(compactWidth ? compactCountCaption : countCaption)
                         .font(.system(size: 10, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(.white.opacity(0.48))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .accessibilityLabel(Text(countCaption))
                 }
             }
             Spacer(minLength: 4)
@@ -345,26 +350,28 @@ struct ShelfView: View {
                 .help(Text("Search Shelf"))
                 .accessibilityLabel("Search Shelf")
 
-                Menu {
-                    Picker("Content Type", selection: $store.contentFilter) {
-                        ForEach(ShelfContentFilter.allCases) { Text($0.title).tag($0) }
+                if compactWidth {
+                    batchSelectionAction
+                } else {
+                    Menu {
+                        contentTypePicker
+                            .pickerStyle(.inline)
+                    } label: {
+                        Image(systemName: store.contentFilter == .all
+                              ? "line.3.horizontal.decrease.circle"
+                              : "line.3.horizontal.decrease.circle.fill")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(store.contentFilter == .all
+                                             ? Color.white.opacity(0.68)
+                                             : Color.accentColor)
+                            .frame(width: 22, height: 22)
                     }
-                    .pickerStyle(.inline)
-                } label: {
-                    Image(systemName: store.contentFilter == .all
-                          ? "line.3.horizontal.decrease.circle"
-                          : "line.3.horizontal.decrease.circle.fill")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(store.contentFilter == .all
-                                         ? Color.white.opacity(0.68)
-                                         : Color.accentColor)
-                        .frame(width: 22, height: 22)
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help(Text("Content Type"))
+                    .accessibilityLabel("Content Type")
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help(Text("Content Type"))
-                .accessibilityLabel("Content Type")
 
                 managementMenu
             } else if store.canUndoRemoval {
@@ -372,6 +379,13 @@ struct ShelfView: View {
             }
         }
         .frame(height: IslandGeometryResolver.workspaceHeaderHeight)
+    }
+
+    private var contentTypePicker: some View {
+        @Bindable var store = store
+        return Picker("Content Type", selection: $store.contentFilter) {
+            ForEach(ShelfContentFilter.allCases) { Text($0.title).tag($0) }
+        }
     }
 
     private var islandSearchField: some View {
@@ -531,65 +545,98 @@ struct ShelfView: View {
     }
 
     private var managementMenu: some View {
-        HStack(spacing: 0) {
-            if showsManagementActions {
-                HStack(spacing: 0) {
-                    managementAction("Batch Selection", symbol: interaction.isSelecting ? "checkmark.circle.fill" : "checkmark.circle",
-                                     identifier: "shelf.selection.toggle", enabled: !store.items.isEmpty,
-                                     active: interaction.isSelecting) {
-                        setSelectionMode(!interaction.isSelecting)
+        Group {
+            if presentationStyle == .island && settings.islandCompactWidthEnabled {
+                Menu {
+                    if !store.items.isEmpty {
+                        contentTypePicker
+                        Divider()
                     }
-                    managementAction(allVisibleItemsSelected ? "Deselect All" : "Select All",
-                                     symbol: allVisibleItemsSelected ? "checkmark.rectangle.stack.fill" : "checkmark.rectangle.stack",
-                                     identifier: "shelf.selection.all", enabled: !store.visibleItems.isEmpty) {
-                        if allVisibleItemsSelected {
-                            store.clearSelection()
-                        } else {
-                            setSelectionMode(true)
-                            store.selectAllVisible()
-                        }
-                    }
-                    managementDivider
-                    managementAction("Remove Selected", symbol: "trash",
-                                     identifier: "shelf.selection.remove", enabled: !visibleSelection.isEmpty,
-                                     destructive: true) {
-                        removeShelfItems(ids: visibleSelection)
-                    }
-                    managementAction("Clear Shelf", symbol: "xmark.bin",
-                                     identifier: "shelf.clear", enabled: !store.items.isEmpty,
-                                     destructive: true) {
-                        removeShelfItems(ids: Set(store.items.map(\.id)))
-                    }
-                    managementDivider
-                    managementAction("Undo Remove", symbol: "arrow.uturn.backward",
-                                     identifier: "shelf.undoRemoval", enabled: store.canUndoRemoval) {
-                        _ = store.undoLastRemoval()
-                    }
+                    managementActions(inMenu: true)
+                } label: {
+                    managementIcon
+                        .foregroundStyle(interaction.isSelecting ? Color.accentColor : Color.primary.opacity(0.72))
                 }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
                 .fixedSize()
-                .transition(.modifier(active: ShelfActionStripReveal(progress: 0),
-                                      identity: ShelfActionStripReveal(progress: 1)))
-                .allowsHitTesting(showsManagementActions)
-                .accessibilityHidden(!showsManagementActions)
+                .help(Text("Manage Shelf"))
+                .accessibilityLabel("Manage Shelf")
+                .accessibilityIdentifier("shelf.manage")
+            } else {
+                HStack(spacing: 0) {
+                    if showsManagementActions {
+                        HStack(spacing: 0) {
+                            batchSelectionAction
+                            managementActions(inMenu: false)
+                        }
+                        .fixedSize()
+                        .transition(.modifier(active: ShelfActionStripReveal(progress: 0),
+                                              identity: ShelfActionStripReveal(progress: 1)))
+                        .allowsHitTesting(showsManagementActions)
+                        .accessibilityHidden(!showsManagementActions)
+                    }
+                    Button {
+                        shelfFocusAction?()
+                        showsManagementActions.toggle()
+                    } label: {
+                        managementIcon
+                    }
+                    .buttonStyle(ShelfIconButtonStyle(active: interaction.isSelecting,
+                                                      expanded: showsManagementActions))
+                    .help(Text("Manage Shelf"))
+                    .accessibilityLabel("Manage Shelf")
+                    .accessibilityIdentifier("shelf.manage")
+                }
+                .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.88),
+                           value: showsManagementActions)
             }
-            Button {
-                shelfFocusAction?()
-                showsManagementActions.toggle()
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 13, weight: .semibold))
-                    .frame(width: 28, height: 26)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(ShelfIconButtonStyle(active: interaction.isSelecting,
-                                              expanded: showsManagementActions))
-            .help(Text("Manage Shelf"))
-            .accessibilityLabel("Manage Shelf")
-            .accessibilityIdentifier("shelf.manage")
-
         }
-        .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.88),
-                   value: showsManagementActions)
+    }
+
+    private var managementIcon: some View {
+        Image(systemName: "ellipsis")
+            .font(.system(size: 13, weight: .semibold))
+            .frame(width: 28, height: 26)
+            .contentShape(Rectangle())
+    }
+
+    private var batchSelectionAction: some View {
+        managementAction("Batch Selection", symbol: interaction.isSelecting ? "checkmark.circle.fill" : "checkmark.circle",
+                         identifier: "shelf.selection.toggle", enabled: !store.items.isEmpty,
+                         active: interaction.isSelecting, inMenu: false) {
+            setSelectionMode(!interaction.isSelecting)
+        }
+    }
+
+    @ViewBuilder
+    private func managementActions(inMenu: Bool) -> some View {
+        managementAction(allVisibleItemsSelected ? "Deselect All" : "Select All",
+                         symbol: allVisibleItemsSelected ? "checkmark.rectangle.stack.fill" : "checkmark.rectangle.stack",
+                         identifier: "shelf.selection.all", enabled: !store.visibleItems.isEmpty, inMenu: inMenu) {
+            if allVisibleItemsSelected {
+                store.clearSelection()
+            } else {
+                setSelectionMode(true)
+                store.selectAllVisible()
+            }
+        }
+        if inMenu { Divider() } else { managementDivider }
+        managementAction("Remove Selected", symbol: "trash",
+                         identifier: "shelf.selection.remove", enabled: !visibleSelection.isEmpty,
+                         destructive: true, inMenu: inMenu) {
+            removeShelfItems(ids: visibleSelection)
+        }
+        managementAction("Clear Shelf", symbol: "xmark.bin",
+                         identifier: "shelf.clear", enabled: !store.items.isEmpty,
+                         destructive: true, inMenu: inMenu) {
+            removeShelfItems(ids: Set(store.items.map(\.id)))
+        }
+        if inMenu { Divider() } else { managementDivider }
+        managementAction("Undo Remove", symbol: "arrow.uturn.backward",
+                         identifier: "shelf.undoRemoval", enabled: store.canUndoRemoval, inMenu: inMenu) {
+            _ = store.undoLastRemoval()
+        }
     }
 
     private var managementDivider: some View {
@@ -600,26 +647,36 @@ struct ShelfView: View {
             .accessibilityHidden(true)
     }
 
+    @ViewBuilder
     private func managementAction(_ title: LocalizedStringKey, symbol: String,
                                   identifier: String, enabled: Bool, active: Bool = false,
-                                  destructive: Bool = false, help: LocalizedStringKey? = nil,
+                                  destructive: Bool = false, inMenu: Bool,
                                   action: @escaping () -> Void) -> some View {
-        Button {
+        let perform = {
             searchFocused = false
             shelfFocusAction?()
             action()
-        } label: {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .medium))
-                .frame(width: 24, height: 26)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(ShelfIconButtonStyle(active: active, destructive: destructive))
-        .disabled(!enabled)
-        .help(Text(help ?? title))
-        .accessibilityLabel(Text(title))
-        .accessibilityValue(active ? Text("Selected") : Text(""))
-        .accessibilityIdentifier(identifier)
+        if inMenu {
+            Button(role: destructive ? .destructive : nil, action: perform) {
+                Label(title, systemImage: symbol)
+            }
+            .disabled(!enabled)
+            .accessibilityIdentifier(identifier)
+        } else {
+            Button(action: perform) {
+                Image(systemName: symbol)
+                    .font(.system(size: 13, weight: .medium))
+                    .frame(width: 24, height: 26)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(ShelfIconButtonStyle(active: active, destructive: destructive))
+            .disabled(!enabled)
+            .help(Text(title))
+            .accessibilityLabel(Text(title))
+            .accessibilityValue(active ? Text("Selected") : Text(""))
+            .accessibilityIdentifier(identifier)
+        }
     }
 
     private func setSelectionMode(_ enabled: Bool) {
@@ -666,6 +723,12 @@ struct ShelfView: View {
         store.selection.isEmpty
             ? "\(store.items.count)"
             : String(localized: "\(store.selection.count) of \(store.items.count)")
+    }
+
+    private var compactCountCaption: String {
+        store.selection.isEmpty
+            ? countCaption
+            : String(localized: "\(store.selection.count)/\(store.items.count)")
     }
 
     // MARK: - Grid

@@ -231,12 +231,24 @@ enum IslandGeometryResolver {
         }
 
         var cameraHousingWidth: CGFloat { cameraHousingFrame.width }
+        var physicalNotchWingWidth: CGFloat {
+            hasPhysicalNotch ? (compactFrame.width - cameraHousingWidth) / 2 : 0
+        }
         var topInset: CGFloat { cameraHousingFrame.height }
+
+        /// AppKit aligns window edges to whole points. Keep that adjustment out
+        /// of the rendered notch width and pointer hit area.
+        var compactWindowFrame: CGRect {
+            let aligned = compactFrame.integral
+            return CGRect(x: aligned.minX, y: compactFrame.minY,
+                          width: aligned.width, height: compactFrame.height)
+        }
     }
 
     /// Keep the visual wings and their hit targets narrow: these overlays share
     /// the menu-bar row with status items, which macOS does not move aside for us.
     static let compactWingWidth: CGFloat = 40
+    static let liveNotchWingWidth: CGFloat = 36
     static let classicPhysicalNotchClickExtension: CGFloat = 10
     static let floatingCompactSize = CGSize(width: 224, height: 38)
     /// Slim top-attached pill width for active Focus/Break countdown
@@ -249,6 +261,7 @@ enum IslandGeometryResolver {
     static let floatingDotHitSize = CGSize(width: 44, height: 22)
     static let floatingDotDiameter: CGFloat = 10
     static let maximumExpandedWidth: CGFloat = 580
+    static let compactMaximumExpandedWidth: CGFloat = 476
     static let minimumExpandedWidth: CGFloat = 360
     static let expandedHorizontalInset: CGFloat = 14
     static let dashboardSectionSpacing: CGFloat = 12
@@ -397,7 +410,9 @@ enum IslandGeometryResolver {
         screens: [ScreenGeometry],
         preferredExpandedHeight: CGFloat = expandedPreferredHeight,
         displayStyle: IslandDisplayStyle = .automatic,
-        strictHitBox: Bool = true
+        strictHitBox: Bool = true,
+        compactWidth: Bool = true,
+        showsLiveNotchStatus: Bool = false
     ) -> Layout? {
         guard let screen = ScreenGeometryHitTest.match(at: point, in: screens, frame: \.frame)
                 ?? screens.first else { return nil }
@@ -405,7 +420,9 @@ enum IslandGeometryResolver {
             screen: screen,
             preferredExpandedHeight: preferredExpandedHeight,
             displayStyle: displayStyle,
-            strictHitBox: strictHitBox
+            strictHitBox: strictHitBox,
+            compactWidth: compactWidth,
+            showsLiveNotchStatus: showsLiveNotchStatus
         )
     }
 
@@ -415,7 +432,9 @@ enum IslandGeometryResolver {
         displayStyle: IslandDisplayStyle = .automatic,
         preferredTopAttachedCompactWidth: CGFloat? = nil,
         rightStatusItemMinX: CGFloat? = nil,
-        strictHitBox: Bool = true
+        strictHitBox: Bool = true,
+        compactWidth: Bool = true,
+        showsLiveNotchStatus: Bool = false
     ) -> Layout {
         let left = screen.auxiliaryTopLeftArea
         let right = screen.auxiliaryTopRightArea
@@ -440,7 +459,8 @@ enum IslandGeometryResolver {
                              y: screen.frame.maxY - notchHeight,
                              width: notchWidth,
                              height: notchHeight)
-            let width = notchWidth + compactWingWidth * 2
+            let wingWidth = compactWidth ? (showsLiveNotchStatus ? liveNotchWingWidth : 0) : compactWingWidth
+            let width = notchWidth + wingWidth * 2
             let compactHeight = notchHeight + (strictHitBox ? 0 : classicPhysicalNotchClickExtension)
             compact = CGRect(x: housing.midX - width / 2,
                              y: screen.frame.maxY - compactHeight,
@@ -455,14 +475,14 @@ enum IslandGeometryResolver {
             housing = .zero
             let menuBarHeight = max(0, screen.frame.maxY - screen.visibleFrame.maxY)
             let compactHeight = min(34, max(26, menuBarHeight))
-            let compactWidth = min(
+            let pillWidth = min(
                 max(80, screen.frame.width - 24),
                 preferredTopAttachedCompactWidth ?? floatingCompactSize.width
             )
-            let centeredX = screen.frame.midX - compactWidth / 2
+            let centeredX = screen.frame.midX - pillWidth / 2
             let compactX: CGFloat
             if let rightLimit = rightStatusItemMinX {
-                let maxAllowedX = rightLimit - topAttachedStatusItemClearance - compactWidth
+                let maxAllowedX = rightLimit - topAttachedStatusItemClearance - pillWidth
                 let minAllowedX = screen.frame.minX + 12
                 compactX = max(minAllowedX, min(centeredX, maxAllowedX))
             } else {
@@ -470,7 +490,7 @@ enum IslandGeometryResolver {
             }
             compact = CGRect(x: compactX,
                              y: screen.frame.maxY - compactHeight,
-                             width: compactWidth,
+                             width: pillWidth,
                              height: compactHeight)
             topAnchor = screen.frame.maxY
             horizontalAnchor = screen.frame.midX
@@ -484,26 +504,27 @@ enum IslandGeometryResolver {
             horizontalAnchor = screen.visibleFrame.midX
         }
 
-        let expandedWidth = min(maximumExpandedWidth, max(minimumExpandedWidth, screen.visibleFrame.width - 24))
-        let expanded = CGRect(x: horizontalAnchor - expandedWidth / 2,
+        let widthLimit = compactWidth ? compactMaximumExpandedWidth : maximumExpandedWidth
+        let availableWidth = max(minimumExpandedWidth, screen.visibleFrame.width - 24)
+        let expandedWidth = min(widthLimit, availableWidth.rounded(.down))
+        let expanded = CGRect(x: (horizontalAnchor - expandedWidth / 2).rounded(),
                               y: topAnchor, width: expandedWidth, height: 0)
         let activationHeight: CGFloat = 110
-        let activationWidth = max(expandedWidth, 560)
-        let activation = CGRect(x: horizontalAnchor - activationWidth / 2,
+        let activationWidth = compactWidth ? expandedWidth : max(expandedWidth, 560)
+        let activation = CGRect(x: (horizontalAnchor - activationWidth / 2).rounded(),
                                 y: screen.frame.maxY - activationHeight,
                                 width: activationWidth,
                                 height: activationHeight + 4)
-        let alignedCompact = compact.integral
+        let alignedCompact = hasNotch ? compact : compact.integral
         var layout = Layout(
             hasPhysicalNotch: hasNotch,
             attachedToScreenTop: attachedToScreenTop,
             cameraHousingFrame: housing,
-            // Align the horizontal edges to realizable window coordinates
-            // without extending the hit area vertically.
+            // Physical-notch content stays aligned to the housing at fractional coordinates.
             compactFrame: CGRect(x: alignedCompact.minX, y: compact.minY,
                                  width: alignedCompact.width, height: compact.height),
             expandedFrame: expanded,
-            activationFrame: activation.integral,
+            activationFrame: activation,
             screenFrame: screen.frame,
             rightStatusItemMinX: attachedToScreenTop && !hasNotch ? rightStatusItemMinX : nil
         )

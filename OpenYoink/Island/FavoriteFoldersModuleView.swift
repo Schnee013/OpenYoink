@@ -325,17 +325,18 @@ private struct FavoriteFolderTile: View {
     let onRename: () -> Void
 
     var body: some View {
-        HStack(spacing: isCompact ? 8 : 10) {
+        HStack(spacing: isCompact ? 5 : 10) {
             Image(systemName: iconSystemName)
-                .font(.system(size: isCompact ? 19 : 23, weight: .medium))
+                .font(.system(size: isCompact ? 16 : 23, weight: .medium))
                 .foregroundStyle(isUnavailable ? Color.orange : Color.accentColor)
-                .frame(width: isCompact ? 24 : 30)
+                .frame(width: isCompact ? 17 : 30)
 
             VStack(alignment: .leading, spacing: isCompact ? 2 : 3) {
                 Text(item.displayName)
                     .font(.system(size: isCompact ? 11.5 : 11, weight: .semibold))
                     .foregroundStyle(IslandVisualStyle.primaryText)
                     .lineLimit(1)
+                    .minimumScaleFactor(isCompact ? 0.85 : 1)
                     .truncationMode(.middle)
                 Text(isUnavailable
                      ? String(localized: "Unavailable")
@@ -346,9 +347,9 @@ private struct FavoriteFolderTile: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, isCompact ? 9 : 10)
+        .padding(.horizontal, isCompact ? 6 : 10)
         .frame(maxWidth: .infinity,
                minHeight: isCompact ? IslandGeometryResolver.foldersTileHeight : 56,
                maxHeight: isCompact ? IslandGeometryResolver.foldersTileHeight : 56)

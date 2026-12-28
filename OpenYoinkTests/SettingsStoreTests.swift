@@ -43,6 +43,7 @@ final class SettingsStoreTests: XCTestCase {
         let preferences: [ReferenceWritableKeyPath<SettingsStore, Bool>] = [
             \.islandStrictHitBoxEnabled,
             \.islandAdaptiveWorkspaceHeightEnabled,
+            \.islandCompactWidthEnabled,
             \.islandAirDropEnabled,
             \.islandCompactTimerEnabled,
         ]
@@ -56,6 +57,25 @@ final class SettingsStoreTests: XCTestCase {
         for preference in preferences {
             XCTAssertFalse(reloaded[keyPath: preference])
         }
+    }
+
+    func testResetRestoresCompactIslandWidthInMemoryAndOnReload() throws {
+        let (defaults, name) = try makeSuite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = SettingsStore(defaults: defaults)
+        store.islandCompactWidthEnabled = false
+        store.shelfWidth = 480
+        store.hotKeyShortcut = nil
+        defaults.set(1, forKey: SettingsKeys.onboardingVersion)
+
+        store.resetAllSettings()
+
+        XCTAssertTrue(store.islandCompactWidthEnabled)
+        let reloaded = SettingsStore(defaults: defaults)
+        XCTAssertTrue(reloaded.islandCompactWidthEnabled)
+        XCTAssertEqual(reloaded.shelfWidth, 320)
+        XCTAssertEqual(reloaded.hotKeyShortcut, .default)
+        XCTAssertEqual(defaults.integer(forKey: SettingsKeys.onboardingVersion), 1)
     }
 
     func testEdgeTabIconPreferencesPersistIndependentlyOfTabVisibility() throws {

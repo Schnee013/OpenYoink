@@ -281,22 +281,45 @@ struct IslandRootView: View {
     }
 
     private var physicalNotchCompactContent: some View {
-        ZStack(alignment: .top) {
-            IslandSurfaceShape(attachedToScreenTop: true, cornerRadius: 11)
-                .fill(Color.black)
+        let wingWidth = coordinator.currentLayout?.physicalNotchWingWidth ?? 0
+        return ZStack(alignment: .top) {
+            Color.clear
+            if wingWidth > 0 {
+                HStack(spacing: 0) {
+                    compactLeading
+                        .frame(width: wingWidth)
+                    Spacer()
+                        .frame(width: coordinator.currentLayout?.cameraHousingWidth ?? 0)
+                    compactTrailing
+                        .frame(width: wingWidth)
+                }
+                .frame(maxWidth: .infinity)
                 .frame(height: coordinator.currentLayout?.topInset ?? 32)
-            HStack(spacing: 0) {
-                compactLeading
-                    .frame(width: IslandGeometryResolver.compactWingWidth)
-                Spacer()
-                    .frame(width: coordinator.currentLayout?.cameraHousingWidth ?? 0)
-                compactTrailing
-                    .frame(width: IslandGeometryResolver.compactWingWidth)
+                .background(IslandSurfaceShape(attachedToScreenTop: true, cornerRadius: 11).fill(.black))
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: coordinator.currentLayout?.topInset ?? 32)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .contentShape(Rectangle())
+    }
+
+    private var usesSlimNotchWings: Bool {
+        hasPhysicalNotch && settings.islandCompactWidthEnabled
+    }
+
+    private var compactTimerCaptionFont: Font {
+        let font: Font = usesSlimNotchWings ? .system(size: 10) : .caption
+        return font.monospacedDigit().weight(.semibold)
+    }
+
+    private var compactCountdown: some View {
+        let remaining = timerStore.formattedRemaining
+        let font: Font = usesSlimNotchWings && remaining.count > 5
+            ? .system(size: 8, weight: .semibold).monospacedDigit()
+            : compactTimerCaptionFont
+        return Text(remaining)
+            .font(font)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
     }
 
     @ViewBuilder
@@ -324,20 +347,23 @@ struct IslandRootView: View {
             if transferStore.hasVisibleActivity && !reduceMotion {
                 ProgressView()
                     .controlSize(.mini)
-            } else if registry.isEnabled(.timer), case .running = timerStore.state {
-                Text(timerStore.formattedRemaining)
-                    .font(.caption.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(.white)
+            } else if usesSlimNotchWings && transferStore.hasVisibleActivity {
+                Image(systemName: "arrow.left.arrow.right")
+                    .font(.system(size: 10, weight: .semibold))
+            } else if usesSlimNotchWings && folderCopy.isCopying {
+                Text((Double(folderCopy.completed) / Double(max(1, folderCopy.total))).formatted(.percent))
+                    .font(compactTimerCaptionFont)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
+            } else if registry.isEnabled(.timer), case .running = timerStore.state {
+                compactCountdown
+                    .foregroundStyle(.white)
             } else if registry.isEnabled(.timer), case .paused = timerStore.state {
-                HStack(spacing: 3) {
+                HStack(spacing: usesSlimNotchWings ? 2 : 3) {
                     Image(systemName: "pause.fill")
-                        .font(.system(size: 8.5, weight: .bold))
-                    Text(timerStore.formattedRemaining)
-                        .font(.caption.monospacedDigit().weight(.semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
+                        .font(.system(size: usesSlimNotchWings ? 8 : 8.5, weight: .bold))
+                        .fixedSize()
+                    compactCountdown
                 }
                 .foregroundStyle(.orange)
             } else if registry.isEnabled(.shelf) {

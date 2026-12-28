@@ -3,7 +3,7 @@ import XCTest
 @testable import OpenYoink
 
 final class IslandGeometryResolverTests: XCTestCase {
-    func testPhysicalNotchUsesAuxiliaryGapAndWings() {
+    func testPhysicalNotchWidthsForIdleLiveAndClassic() {
         let screen = IslandGeometryResolver.ScreenGeometry(
             frame: CGRect(x: 0, y: 0, width: 1512, height: 982),
             visibleFrame: CGRect(x: 0, y: 0, width: 1512, height: 944),
@@ -15,12 +15,50 @@ final class IslandGeometryResolverTests: XCTestCase {
         XCTAssertTrue(layout.hasPhysicalNotch)
         XCTAssertEqual(layout.cameraHousingFrame,
                        CGRect(x: 645, y: 944, width: 222, height: 38))
-        XCTAssertEqual(layout.compactFrame.width,
-                       222 + IslandGeometryResolver.compactWingWidth * 2)
+        XCTAssertEqual(layout.compactFrame, layout.cameraHousingFrame)
+        XCTAssertEqual(layout.physicalNotchWingWidth, 0)
         XCTAssertEqual(layout.compactFrame.height, 38)
         XCTAssertEqual(layout.compactFrame.midX, screen.frame.midX)
         XCTAssertEqual(layout.compactFrame.maxY, screen.frame.maxY)
         XCTAssertEqual(layout.expandedFrame.maxY, screen.frame.maxY)
+        XCTAssertEqual(layout.expandedFrame.width, 476)
+        XCTAssertEqual(layout.activationFrame.width, layout.expandedFrame.width)
+        XCTAssertEqual(IslandGeometryResolver.shelfGridColumnCount(
+            panelWidth: layout.expandedFrame.width, hasFolders: true
+        ), 2)
+        let bezel = CGPoint(x: layout.cameraHousingFrame.midX, y: screen.frame.maxY)
+        XCTAssertTrue(layout.containsCompactClickPoint(bezel, floatingPresentation: .capsule))
+        XCTAssertTrue(layout.containsHoverActivationPoint(bezel, floatingPresentation: .capsule))
+
+        let live = IslandGeometryResolver.resolve(screen: screen, showsLiveNotchStatus: true)
+        XCTAssertEqual(live.physicalNotchWingWidth, 36)
+        XCTAssertEqual(live.compactFrame.minX, live.cameraHousingFrame.minX - 36)
+        XCTAssertEqual(live.compactFrame.maxX, live.cameraHousingFrame.maxX + 36)
+        XCTAssertEqual(live.expandedFrame, layout.expandedFrame)
+
+        let classic = IslandGeometryResolver.resolve(screen: screen, compactWidth: false)
+        XCTAssertEqual(classic.physicalNotchWingWidth, 40)
+        XCTAssertEqual(classic.compactFrame.width, 302)
+        XCTAssertEqual(classic.expandedFrame.width, 580)
+        XCTAssertEqual(classic.activationFrame.width, 580)
+        let classicLive = IslandGeometryResolver.resolve(
+            screen: screen, compactWidth: false, showsLiveNotchStatus: true
+        )
+        XCTAssertEqual(classicLive.compactFrame, classic.compactFrame)
+    }
+
+    func testWidthModeControlsActivationOnAConstrainedDisplay() {
+        let screen = IslandGeometryResolver.ScreenGeometry(
+            frame: CGRect(x: 0, y: 0, width: 480, height: 900),
+            visibleFrame: CGRect(x: 0, y: 0, width: 480, height: 876),
+            safeAreaTop: 0, auxiliaryTopLeftArea: .zero, auxiliaryTopRightArea: .zero
+        )
+        let compact = IslandGeometryResolver.resolve(at: .zero, screens: [screen])
+        XCTAssertEqual(compact?.expandedFrame.width, 456)
+        XCTAssertEqual(compact?.activationFrame.width, 456)
+        let classic = IslandGeometryResolver.resolve(at: .zero, screens: [screen], compactWidth: false)
+        XCTAssertEqual(classic?.expandedFrame.width, 456)
+        XCTAssertEqual(classic?.activationFrame.width, 560)
     }
 
     func testNoNotchUsesFloatingPillBelowVisibleTop() {
@@ -202,15 +240,16 @@ final class IslandGeometryResolverTests: XCTestCase {
             )
             let layout = IslandGeometryResolver.resolve(screen: screen)
             XCTAssertEqual(layout.cameraHousingFrame.minX, screenX + 663.5)
-            XCTAssertEqual(layout.compactFrame, layout.compactFrame.integral)
+            XCTAssertEqual(layout.compactFrame, layout.cameraHousingFrame)
+            XCTAssertEqual(layout.compactWindowFrame, layout.compactFrame.integral)
             XCTAssertEqual(layout.expandedFrame, layout.expandedFrame.integral)
             XCTAssertEqual(layout.compactFrame.midX, layout.expandedFrame.midX)
             XCTAssertEqual(layout.compactFrame.maxY, screen.frame.maxY)
             var transition = ShelfFrameTransitionState()
-            XCTAssertFalse(transition.request(layout.compactFrame,
+            XCTAssertFalse(transition.request(layout.compactWindowFrame,
                                                currentFrame: layout.compactFrame.integral))
             transition.reset()
-            XCTAssertFalse(transition.request(layout.compactFrame,
+            XCTAssertFalse(transition.request(layout.compactWindowFrame,
                                                currentFrame: layout.compactFrame.integral))
         }
     }
@@ -231,9 +270,16 @@ final class IslandGeometryResolverTests: XCTestCase {
         XCTAssertEqual(layout.cameraHousingFrame,
                        CGRect(x: -849, y: 950, width: 185, height: 32))
         XCTAssertEqual(layout.compactFrame.midX, layout.cameraHousingFrame.midX)
-        XCTAssertEqual(layout.expandedFrame.midX, layout.cameraHousingFrame.midX)
+        XCTAssertEqual(layout.expandedFrame.midX, layout.cameraHousingFrame.midX, accuracy: 0.5)
+        XCTAssertEqual(layout.expandedFrame.width, 476)
+        XCTAssertEqual(layout.activationFrame.width, layout.expandedFrame.width)
         XCTAssertEqual(layout.compactFrame.height, 32)
         XCTAssertEqual(layout.compactFrame.maxY, screen.frame.maxY)
+
+        let classic = IslandGeometryResolver.resolve(screen: screen, compactWidth: false)
+        XCTAssertEqual(classic.physicalNotchWingWidth, 40)
+        XCTAssertEqual(classic.expandedFrame.width, 580)
+        XCTAssertEqual(classic.activationFrame.width, classic.expandedFrame.width)
     }
 
     func testNegativeCoordinateExternalScreenStaysOnThatScreen() {
@@ -287,7 +333,7 @@ final class IslandGeometryResolverTests: XCTestCase {
                                  after.visibleFrame.height * 0.6)
     }
 
-    func testDynamicExpandedHeightKeepsTopAnchorFixedAndWidensTo580() {
+    func testDynamicExpandedHeightKeepsTopAnchorAndCompactWidthFixed() {
         let screen = IslandGeometryResolver.ScreenGeometry(
             frame: CGRect(x: 0, y: 0, width: 1512, height: 982),
             visibleFrame: CGRect(x: 0, y: 0, width: 1512, height: 944),
@@ -305,8 +351,8 @@ final class IslandGeometryResolverTests: XCTestCase {
                 + IslandGeometryResolver.dashboardSectionSpacing
                 + IslandGeometryResolver.timerStripHeight
         )
-        XCTAssertEqual(empty.expandedFrame.width, 580)
-        XCTAssertEqual(withTimer.expandedFrame.width, 580)
+        XCTAssertEqual(empty.expandedFrame.width, 476)
+        XCTAssertEqual(withTimer.expandedFrame.width, 476)
         XCTAssertLessThan(empty.expandedFrame.height, withTimer.expandedFrame.height)
         XCTAssertEqual(empty.expandedFrame.maxY, withTimer.expandedFrame.maxY)
         XCTAssertEqual(withTimer.expandedFrame.maxY, screen.frame.maxY)

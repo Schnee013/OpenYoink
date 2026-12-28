@@ -203,7 +203,8 @@ struct IslandCompactSystemBar: View {
                         systemImage: "memorychip",
                         label: "Memory",
                         value: SystemStatusFormatting.memoryPercent(snapshot),
-                        severity: snapshot.memorySeverity
+                        severity: snapshot.memorySeverity,
+                        minimumWidth: settings.islandCompactWidthEnabled ? 108 : 0
                     )
                     barDivider
                     if settings.systemExitIPProbeEnabled {
@@ -252,8 +253,8 @@ struct IslandCompactSystemBar: View {
                         .frame(width: 16)
                         .padding(.leading, 4)
                 }
-                .padding(.leading, 12)
-                .padding(.trailing, 10)
+                .padding(.leading, settings.islandCompactWidthEnabled ? 10 : 12)
+                .padding(.trailing, settings.islandCompactWidthEnabled ? 8 : 10)
                 .frame(maxWidth: .infinity)
                 .frame(height: 40)
                 .background {
@@ -299,7 +300,7 @@ struct IslandCompactSystemBar: View {
         Rectangle()
             .fill(Color.white.opacity(0.08))
             .frame(width: 1, height: 14)
-            .padding(.horizontal, 5)
+            .padding(.horizontal, settings.islandCompactWidthEnabled ? 4 : 5)
             .accessibilityHidden(true)
     }
 
@@ -308,11 +309,12 @@ struct IslandCompactSystemBar: View {
         label: LocalizedStringKey?,
         value: String,
         severity: SystemMetricSeverity,
+        minimumWidth: CGFloat = 0,
         monospaced: Bool = true,
         valueFontSize: CGFloat = 11.5
     ) -> some View {
         let tint = severity.indicatorColor
-        return HStack(spacing: 4) {
+        return HStack(spacing: settings.islandCompactWidthEnabled ? 3 : 4) {
             Image(systemName: systemImage)
                 .font(.system(size: 10.5, weight: .semibold))
                 .foregroundStyle(tint?.opacity(0.92) ?? Color.white.opacity(0.48))
@@ -321,6 +323,7 @@ struct IslandCompactSystemBar: View {
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(Color.white.opacity(0.52))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
             Text(value)
                 .font(.system(size: valueFontSize, weight: .semibold, design: monospaced ? .rounded : .default))
@@ -336,8 +339,8 @@ struct IslandCompactSystemBar: View {
                     .accessibilityHidden(true)
             }
         }
-        .padding(.horizontal, 4)
-        .frame(minWidth: 0, maxWidth: .infinity)
+        .padding(.horizontal, settings.islandCompactWidthEnabled ? 3 : 4)
+        .frame(minWidth: minimumWidth, maxWidth: .infinity)
     }
 
     private var expandedDetails: some View {
@@ -496,7 +499,8 @@ struct IslandCompactSystemBar: View {
         severity: SystemMetricSeverity
     ) -> some View {
         let tint = severity.indicatorColor
-        return VStack(alignment: .leading, spacing: 2) {
+        let compactWidth = settings.islandCompactWidthEnabled
+        return VStack(alignment: .leading, spacing: compactWidth ? 1 : 2) {
             HStack(spacing: 4) {
                 Image(systemName: systemImage)
                     .foregroundStyle(tint?.opacity(0.9) ?? Color.white.opacity(0.46))
@@ -518,12 +522,12 @@ struct IslandCompactSystemBar: View {
                 Text(subtitle)
                     .font(.system(size: 8.5))
                     .foregroundStyle(tint?.opacity(0.82) ?? Color.white.opacity(0.42))
-                    .lineLimit(1)
+                    .lineLimit(compactWidth ? 2 : 1)
                     .minimumScaleFactor(0.8)
             }
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 5)
+        .padding(.vertical, compactWidth ? 3 : 5)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
